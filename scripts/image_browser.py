@@ -608,7 +608,7 @@ def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) 
     f_list = [(os.path.join(curr_path, entry.name), entry.stat()) for entry in os.scandir(curr_path)]
     for f_info in f_list:
         fname, fstat = f_info
-        if os.path.splitext(fname)[1] in image_ext_list or os.path.splitext(fname)[1] in video_ext_list:
+        if os.path.splitext(fname)[1].lower() in image_ext_list or os.path.splitext(fname)[1].lower() in video_ext_list:
             image_list.append(f_info)
         elif stat.S_ISDIR(fstat.st_mode):
             if (opts.image_browser_with_subdirs and tab_base_tag_box != "image_browser_tab_others") or (tab_base_tag_box == "image_browser_tab_all") or (tab_base_tag_box == "image_browser_tab_others" and img_path_depth != 0 and (current_depth < img_path_depth or img_path_depth < 0)):
@@ -637,7 +637,7 @@ def cache_exif(fileinfos):
                 found_exif = True
             if fi_info[0] in aes_cache:
                 found_aes = True
-            is_img = os.path.splitext(fi_info[0])[1] in image_ext_list
+            is_img = os.path.splitext(fi_info[0])[1].lower() in image_ext_list
             if not found_exif or not found_aes or not is_img:
                 exif_cache[fi_info[0]] = "0"
                 aes_cache[fi_info[0]] = "0"
@@ -1098,7 +1098,7 @@ def get_thumbnail(image_video, image_list):
     os.makedirs(optimized_cache,exist_ok=True)
     thumbnail_list = []
     for image_path in image_list:
-        if (image_video == "image" and os.path.splitext(image_path)[1] in image_ext_list) or (image_video == "video" and os.path.splitext(image_path)[1] in video_ext_list):
+        if (image_video == "image" and os.path.splitext(image_path)[1].lower() in image_ext_list) or (image_video == "video" and os.path.splitext(image_path)[1].lower() in video_ext_list):
             cache_image_path, cache_video_path = hash_image_path(image_path)
             if os.path.isfile(cache_image_path):
                 thumbnail_list.append(cache_image_path)
@@ -1245,7 +1245,7 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
         else:
             file = filenames[file_num]
             tm =   "<div style='color:#999' align='right'>" + time.strftime("%Y-%m-%d %H:%M:%S",time.localtime(os.path.getmtime(file))) + "</div>"
-            if os.path.splitext(file)[1] in image_ext_list:
+            if os.path.splitext(file)[1].lower() in image_ext_list:
                 hidden = file
                 pnginfo = exif_cache.get(file)
                 if pnginfo and not opts.image_browser_info_add:
@@ -1945,7 +1945,7 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
 
 
 def run_pnginfo(image, image_path, image_file_name):
-    if image is None or os.path.splitext(image_file_name)[1] not in image_ext_list:
+    if image is None or os.path.splitext(image_file_name)[1].lower() not in image_ext_list:
         return "", "", "", "", ""
     try:
         geninfo, items = images.read_info_from_image(image)
