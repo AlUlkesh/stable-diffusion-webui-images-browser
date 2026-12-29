@@ -342,6 +342,8 @@ def read_path_recorder():
 def pure_path(path):
     if path == []:
         return path, 0
+    if not isinstance(path, str):
+        return "", 0
     match = re.search(r" \[(\d+)\]$", path)
     if match:
         path = path[:match.start()]
@@ -1156,7 +1158,7 @@ def set_tooltip_info(image_list):
 
 def get_image_page(img_path, page_index, filenames, keyword, sort_by, sort_order, tab_base_tag_box, img_path_depth, ranking_filter, ranking_filter_min, ranking_filter_max, aes_filter_min, aes_filter_max, exif_keyword, negative_prompt_search, use_regex):
     logger.debug("get_image_page")
-    if img_path == "":
+    if not img_path:
         return [], page_index, [],  "", "",  "", 0, "", None, "", "[]", False, gr.update(visible=False)
         
     img_path, _ = pure_path(img_path)
@@ -1285,13 +1287,13 @@ def change_dir(change_dir_type, img_dir, path_recorder, load_switch, img_path_br
     img_path_depth_org = img_path_depth
 
     # Not selected with dropdown and nothing in textbox
-    if change_dir_type == "textbox" and img_dir == "":
+    if change_dir_type == "textbox" and not img_dir:
         warning = "Images directory is empty"   
         return warning_style(warning), False, img_path_browser, path_recorder, load_switch, img_dir, img_path_depth_org
 
     # Selected with dropdown, but nothing actually selected
-    if change_dir_type == "dropdown" and img_dir == none_select:
-        return warning, img_path_browser, True, path_recorder, load_switch, img_dir, img_path_depth_org
+    if change_dir_type == "dropdown" and (not img_dir or img_dir == none_select):
+        return warning, True, gr.update(), path_recorder, load_switch, gr.update(), img_path_depth_org
 
     img_dir, img_path_depth = pure_path(img_dir)
     try:
