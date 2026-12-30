@@ -656,19 +656,6 @@ function image_browser_keydown() {
 
         const tab_base_tag = image_browser_current_tab()
 
-        // Listens for keypresses 0-5 and updates the corresponding ranking (0 is the last option, None)
-        if (event.code >= "Digit0" && event.code <= "Digit5") {
-            const selectedValue = event.code.charAt(event.code.length - 1)
-            const radioInputs = gradioApp().getElementById(tab_base_tag + "_control_image_browser_ranking").getElementsByTagName("input")
-            for (const input of radioInputs) {
-                if (input.value === selectedValue || (selectedValue === '0' && input === radioInputs[radioInputs.length - 1])) {
-                    input.checked = true
-                    input.dispatchEvent(new Event("change"))
-                    break
-                }
-            }
-        }
-
         const mod_keys = gradioApp().querySelector(`#${tab_base_tag}_image_browser_mod_keys textarea`).value
         let modifiers_pressed = false
         if (mod_keys.indexOf("C") !== -1 && mod_keys.indexOf("S") !== -1) {
@@ -688,6 +675,19 @@ function image_browser_keydown() {
         let modifiers_none = false
         if (!event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) {
             modifiers_none = true
+        }
+
+        // Listens for keypresses 0-5 and updates the corresponding ranking (0 is the last option, None)
+        if (event.code >= "Digit0" && event.code <= "Digit5" && modifiers_none) {
+            const selectedValue = event.code.charAt(event.code.length - 1)
+            const radioInputs = gradioApp().getElementById(tab_base_tag + "_control_image_browser_ranking").getElementsByTagName("input")
+            for (const input of radioInputs) {
+                if (input.value === selectedValue || (selectedValue === '0' && input === radioInputs[radioInputs.length - 1])) {
+                    input.checked = true
+                    input.dispatchEvent(new Event("change"))
+                    break
+                }
+            }
         }
 
         if (event.code == "KeyF" && modifiers_none) {
