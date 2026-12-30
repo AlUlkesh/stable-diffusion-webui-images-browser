@@ -1282,6 +1282,10 @@ def change_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, i
     warning, main_panel, img_path_browser, path_recorder, load_switch, img_path, img_path_depth = change_dir("dropdown", img_dir, path_recorder, load_switch, img_path_browser, img_path_depth)
     return gr.update(value=warning, visible=bool(warning)), gr.update(visible=main_panel), img_path_browser, path_recorder, load_switch, img_path, img_path_depth
 
+def change_to_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, img_path_depth):
+    # The destination has no depth, leave the one of the displayed directory alone
+    return change_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, img_path_depth)[:-1]
+
 def change_dir(change_dir_type, img_dir, path_recorder, load_switch, img_path_browser, img_path_depth):
     warning = ""
     img_path_depth_org = img_path_depth
@@ -1719,7 +1723,7 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
     change_dir_outputs = [warning_box, main_panel, img_path_browser, path_recorder, load_switch, img_path, img_path_depth]
     img_path.submit(change_dir_textbox, inputs=[img_path, path_recorder, load_switch, img_path_browser, img_path_depth], outputs=change_dir_outputs, show_progress=show_progress_setting)
     img_path_browser.change(change_dir_dropdown, inputs=[img_path_browser, path_recorder, load_switch, img_path_browser, img_path_depth], outputs=change_dir_outputs, show_progress=show_progress_setting)
-    to_dir_saved.change(change_dir_dropdown, inputs=[to_dir_saved, path_recorder, to_dir_load_switch, to_dir_saved, img_path_depth], outputs=[warning_box, to_dir_load_switch_panel, to_dir_saved, path_recorder, to_dir_load_switch, to_dir_path, img_path_depth], show_progress=show_progress_setting)
+    to_dir_saved.change(change_to_dir_dropdown, inputs=[to_dir_saved, path_recorder, to_dir_load_switch, to_dir_saved, img_path_depth], outputs=[warning_box, to_dir_load_switch_panel, to_dir_saved, path_recorder, to_dir_load_switch, to_dir_path], show_progress=show_progress_setting)
 
     #delete
     delete.click(
