@@ -668,27 +668,31 @@ def delete_path_recorder(path):
 
     return
 
+def add_sep(path):
+    # os.path.join(path, "") doesn't add a separator to the root of a network share
+    return path.rstrip(os.path.sep) + os.path.sep
+
 def update_path_recorder_mult(cursor, update_from, update_to):
-    from_sep = os.path.join(update_from, "")
-    to_sep = os.path.join(update_to, "")
+    from_sep = add_sep(update_from)
+    to_sep = add_sep(update_to)
     # The directory itself and its sub directories
     cursor.execute(f'''
     UPDATE OR REPLACE path_recorder
-    SET path = CASE WHEN LENGTH(path) = LENGTH(:from)
+    SET path = CASE WHEN LENGTH(path) <= LENGTH(:from_sep)
                     THEN :to
                     ELSE :to_sep || SUBSTR(path, LENGTH(:from_sep) + 1) END,
-        path_display = CASE WHEN LENGTH(path) = LENGTH(:from)
-                            THEN :to || SUBSTR(path_display, LENGTH(:from) + 1)
+        path_display = CASE WHEN LENGTH(path) <= LENGTH(:from_sep)
+                            THEN :to || SUBSTR(path_display, LENGTH(path) + 1)
                             ELSE :to_sep || SUBSTR(path_display, LENGTH(:from_sep) + 1) END
     WHERE path = :from {nocase}
        OR SUBSTR(path, 1, LENGTH(:from_sep)) = :from_sep {nocase}
-    ''', {"from": update_from, "to": update_to, "from_sep": from_sep, "to_sep": to_sep})
+    ''', {"from": update_from.rstrip(os.path.sep), "to": update_to, "from_sep": from_sep, "to_sep": to_sep})
 
     return
 
 def update_exif_data_mult(cursor, update_from, update_to):
-    update_from = os.path.join(update_from, "")
-    update_to = os.path.join(update_to, "")
+    update_from = add_sep(update_from)
+    update_to = add_sep(update_to)
     # Files already read in the new directory keep their data
     cursor.execute(f'''
     UPDATE OR IGNORE exif_data
@@ -700,8 +704,8 @@ def update_exif_data_mult(cursor, update_from, update_to):
     return
 
 def update_ranking_mult(cursor, update_from, update_to):
-    update_from = os.path.join(update_from, "")
-    update_to = os.path.join(update_to, "")
+    update_from = add_sep(update_from)
+    update_to = add_sep(update_to)
     # Files already ranked in the new directory keep their ranking and hash
     cursor.execute(f'''
     UPDATE OR REPLACE filehash

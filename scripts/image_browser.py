@@ -771,7 +771,7 @@ def exif_update_dirs(maint_update_dirs_path_recorder, maint_update_dirs_exif_dat
         maint_update_dirs_to = os.path.realpath(maint_update_dirs_to)
         # The old directory can be a link to the new one by now, so also look for the path as it was entered
         update_dirs_from = [os.path.realpath(maint_update_dirs_from), os.path.abspath(maint_update_dirs_from)]
-        update_dirs_from = {os.path.normcase(x): x for x in update_dirs_from if x != maint_update_dirs_to}
+        update_dirs_from = {os.path.normcase(x).rstrip(os.path.sep): x for x in update_dirs_from if x != maint_update_dirs_to}
         rows = 0
         with wib_db.transaction() as cursor:
             for maint_update_dirs_from in update_dirs_from.values():
