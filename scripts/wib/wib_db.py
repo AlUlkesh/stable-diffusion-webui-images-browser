@@ -333,6 +333,12 @@ def update_exif_data(cursor, file, info):
                 ''', (file, key, value))
             except sqlite3.IntegrityError:
                 pass
+    else:
+        # Nothing to save, but there can be old entries
+        cursor.execute('''
+        DELETE FROM exif_data
+        WHERE file = ?
+        ''', (file,))
 
     return
 
