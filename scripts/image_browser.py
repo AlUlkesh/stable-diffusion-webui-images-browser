@@ -1119,6 +1119,10 @@ def get_thumbnail(image_video, image_list):
                     # If PIL cannot open the image, use the original path
                     thumbnail_list.append(image_path)
                     continue
+                try:
+                    image = ImageOps.exif_transpose(image)
+                except Exception as e:
+                    logger.warning(f"Failed to read orientation: {e}: {image_path}")
                 width, height = image.size
                 left = (width - min(width, height)) / 2
                 top = (height - min(width, height)) / 2
