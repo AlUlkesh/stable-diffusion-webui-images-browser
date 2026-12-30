@@ -192,7 +192,8 @@ def migrate_path_recorder(cursor):
                 depth = values["depth"]
                 path_display = f"{path} [{depth}]"
                 cursor.execute('''
-                INSERT INTO path_recorder (path, depth, path_display)
+                INSERT OR REPLACE
+                INTO path_recorder (path, depth, path_display)
                 VALUES (?, ?, ?)
                 ''', (path, depth, path_display))
         except json.JSONDecodeError:
@@ -202,7 +203,8 @@ def migrate_path_recorder(cursor):
                 while len(path) > 0:
                     path = os.path.realpath(path)
                     cursor.execute('''
-                    INSERT INTO path_recorder (path, depth, path_display)
+                    INSERT OR REPLACE
+                    INTO path_recorder (path, depth, path_display)
                     VALUES (?, ?, ?)
                     ''', (path, 0, f"{path} [0]"))
                     path = f.readline().rstrip("\n")
@@ -354,7 +356,8 @@ def migrate_ranking(cursor):
                 file = os.path.realpath(file)
                 name = os.path.basename(file)
                 cursor.execute('''
-                INSERT INTO ranking (file, name, ranking)
+                INSERT OR REPLACE
+                INTO ranking (file, name, ranking)
                 VALUES (?, ?, ?)
                 ''', (file, name, info))
 
@@ -547,7 +550,8 @@ def migrate_ranking_dirs(cursor, db_version):
     return
 
 def check():
-    if not os.path.exists(db_file):
+    # An empty file is left behind if the creation failed
+    if not os.path.exists(db_file) or os.path.getsize(db_file) == 0:
         print("Image Browser: Creating database")
         with transaction() as cursor:
             create_db(cursor)
