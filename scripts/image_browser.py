@@ -768,19 +768,22 @@ def exif_update_dirs(maint_update_dirs_path_recorder, maint_update_dirs_exif_dat
     elif maint_update_dirs_to == "":
         maint_last_msg = "To is empty"
     else:
-        maint_update_dirs_from = os.path.realpath(maint_update_dirs_from)
         maint_update_dirs_to = os.path.realpath(maint_update_dirs_to)
+        # The old directory can be a link to the new one by now, so also look for the path as it was entered
+        update_dirs_from = [os.path.realpath(maint_update_dirs_from), os.path.abspath(maint_update_dirs_from)]
+        update_dirs_from = {os.path.normcase(x): x for x in update_dirs_from if x != maint_update_dirs_to}
         rows = 0
         with wib_db.transaction() as cursor:
-            if maint_update_dirs_path_recorder:
-                wib_db.update_path_recorder_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
-            if maint_update_dirs_exif_data:
-                wib_db.update_exif_data_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
-            if maint_update_dirs_ranking:
-                wib_db.update_ranking_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
+            for maint_update_dirs_from in update_dirs_from.values():
+                if maint_update_dirs_path_recorder:
+                    wib_db.update_path_recorder_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
+                if maint_update_dirs_exif_data:
+                    wib_db.update_exif_data_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
+                if maint_update_dirs_ranking:
+                    wib_db.update_ranking_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
         if rows == 0:
             maint_last_msg = "No rows updated"
         else:
