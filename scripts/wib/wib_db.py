@@ -737,26 +737,15 @@ def get_ranking_by_file(cursor, file):
 
     return ranking_value
 
-def get_ranking_by_name(cursor, name):
+def get_rankings_by_name(cursor, name):
     cursor.execute('''
-    SELECT file, ranking
+    SELECT ranking.file, ranking.ranking, filehash.hash
     FROM ranking
-    WHERE name = ?
+    LEFT JOIN filehash ON filehash.file = ranking.file
+    WHERE ranking.name = ?
     ''', (name,))
-    ranking_value = cursor.fetchone()
 
-    if ranking_value is not None:
-        (file, _) = ranking_value
-        cursor.execute('''
-        SELECT hash
-        FROM filehash
-        WHERE file = ?
-        ''', (file,))
-        hash_value = cursor.fetchone()
-    else:
-        hash_value = None
-
-    return ranking_value, hash_value
+    return cursor.fetchall()
 
 def insert_ranking(cursor, file, ranking, hash):
     name = os.path.basename(file)

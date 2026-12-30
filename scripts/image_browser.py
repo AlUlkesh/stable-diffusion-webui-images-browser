@@ -819,17 +819,17 @@ def reapply_ranking(path_recorder, maint_wait):
                 ranking_by_file = wib_db.get_ranking_by_file(cursor, file)
                 if ranking_by_file is None:
                     name = os.path.basename(file)
-                    (ranking_by_name, alternate_hash) = wib_db.get_ranking_by_name(cursor, name)
-                    # Is there a ranking only for the filename
-                    if ranking_by_name is not None:
+                    rankings_by_name = wib_db.get_rankings_by_name(cursor, name)
+                    # Are there rankings only for the filename
+                    if rankings_by_name:
                         hash = wib_db.get_hash(file)
                         if hash is None:
                             continue
-                        (alternate_file, alternate_ranking) = ranking_by_name
-                        if alternate_ranking is not None and alternate_hash is not None:
-                            (alternate_hash,) = alternate_hash
-                        # Does the found filename's file have no hash or the same hash?
-                        if alternate_hash is None or hash == alternate_hash:
+                        # Which of the found filename's files have the same hash or no hash?
+                        matches = [x for x in rankings_by_name if x[2] == hash or x[2] is None]
+                        if matches:
+                            # Prefer the same hash, then a file that doesn't exist anymore
+                            (alternate_file, alternate_ranking, _) = min(matches, key=lambda x: (x[2] is None, os.path.exists(x[0])))
                             if os.path.exists(alternate_file):
                                 # Insert ranking as a copy of the found filename's ranking
                                 wib_db.insert_ranking(cursor, file, alternate_ranking, hash)
