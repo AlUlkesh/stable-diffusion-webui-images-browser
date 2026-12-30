@@ -658,7 +658,7 @@ def delete_path_recorder(path):
 
 def update_path_recorder_mult(cursor, update_from, update_to):
     cursor.execute('''
-    UPDATE path_recorder
+    UPDATE OR REPLACE path_recorder
     SET path = ?,
         path_display = ? || SUBSTR(path_display, LENGTH(?) + 1)
     WHERE path = ?
@@ -669,19 +669,22 @@ def update_path_recorder_mult(cursor, update_from, update_to):
 def update_exif_data_mult(cursor, update_from, update_to):
     update_from = update_from + os.path.sep
     update_to = update_to + os.path.sep
+    # Files already read in the new directory keep their data
     cursor.execute(f'''
-    UPDATE exif_data
+    UPDATE OR IGNORE exif_data
     SET file = ? || SUBSTR(file, LENGTH(?) + 1)
     WHERE SUBSTR(file, 1, LENGTH(?)) = ? {nocase}
-    ''', (update_to, update_from, update_from, update_from))
+      AND ? || SUBSTR(file, LENGTH(?) + 1) NOT IN (SELECT file FROM exif_data)
+    ''', (update_to, update_from, update_from, update_from, update_to, update_from))
 
     return
 
 def update_ranking_mult(cursor, update_from, update_to):
     update_from = update_from + os.path.sep
     update_to = update_to + os.path.sep
+    # Files already ranked in the new directory keep their ranking
     cursor.execute(f'''
-    UPDATE ranking
+    UPDATE OR IGNORE ranking
     SET file = ? || SUBSTR(file, LENGTH(?) + 1)
     WHERE SUBSTR(file, 1, LENGTH(?)) = ? {nocase}
     ''', (update_to, update_from, update_from, update_from))
