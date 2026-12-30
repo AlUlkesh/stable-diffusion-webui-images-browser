@@ -1384,7 +1384,8 @@ def update_exif(img_file_name, key, value):
         if image.format == "PNG":
             insert_png_info(geninfo, img_file_name, temp_file_name)
         elif image.format == "GIF":
-            image.save(temp_file_name, format=image.format, comment=geninfo)
+            # Sorting the palette again would change the hash
+            image.save(temp_file_name, format=image.format, comment=geninfo, optimize=False)
         else:
             exif = piexif.load(image.info["exif"]) if "exif" in image.info else {"Exif": {}}
             exif["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(geninfo, encoding="unicode")
