@@ -31,6 +31,7 @@ import stat
 import subprocess as sp
 import sys
 import tempfile
+import threading
 import time
 import torch
 import traceback
@@ -75,6 +76,7 @@ except ImportError:
 importlib.reload(wib_db)
 
 yappi_do = False
+save_files_lock = threading.Lock()
 
 components_list = ["Sort by", "Filename keyword search", "EXIF keyword search", "Ranking Filter", "Aesthestic Score", "Generation Info", "File Name", "File Time", "Open Folder", "Send to buttons", "Copy to directory", "Gallery Controls Bar", "Ranking Bar", "Delete Bar", "Additional Generation Info"]
 
@@ -487,46 +489,48 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
 
                     images_data = [encoded]
 
-                # Temporarily change the output directory to our destination
-                original_outdir = shared.opts.outdir_save
-                shared.opts.outdir_save = dest_path
+                # Other saves must wait, they would use our destination
+                with save_files_lock:
+                    # Temporarily change the output directory to our destination
+                    original_outdir = shared.opts.outdir_save
+                    shared.opts.outdir_save = dest_path
                 
-                try:
-                    # Call the existing save_files function
-                    file_result, message_result = save_files(
-                        json.dumps(js_data),
-                        images_data,
-                        False,  # do_make_zip
-                        0       # index
-                    )
-                    message = message_result
+                    try:
+                        # Call the existing save_files function
+                        file_result, message_result = save_files(
+                            json.dumps(js_data),
+                            images_data,
+                            False,  # do_make_zip
+                            0       # index
+                        )
+                        message = message_result
 
-                    # Handle .txt file copying/moving manually since save_files doesn't know about it
-                    if src_txt_exists and file_result and "value" in file_result and file_result["value"]:
-                        # Get the saved image filename from the result
-                        saved_files = file_result["value"] if isinstance(file_result["value"], list) else [file_result["value"]]
-                        if saved_files:
-                            # Find the image file (not zip)
-                            saved_image_path = None
-                            for saved_file in saved_files:
-                                if isinstance(saved_file, str) and not saved_file.endswith(".zip"):
-                                    saved_image_path = saved_file
-                                    break
+                        # Handle .txt file copying/moving manually since save_files doesn't know about it
+                        if src_txt_exists and file_result and "value" in file_result and file_result["value"]:
+                            # Get the saved image filename from the result
+                            saved_files = file_result["value"] if isinstance(file_result["value"], list) else [file_result["value"]]
+                            if saved_files:
+                                # Find the image file (not zip)
+                                saved_image_path = None
+                                for saved_file in saved_files:
+                                    if isinstance(saved_file, str) and not saved_file.endswith(".zip"):
+                                        saved_image_path = saved_file
+                                        break
                             
-                            if saved_image_path:
-                                # Calculate destination txt file path
-                                dest_txt = totxt(saved_image_path)
-                                try:
-                                    if opts.image_browser_copy_image:
-                                        shutil.copy2(src_txt, dest_txt)
-                                    else:
-                                        shutil.move(src_txt, dest_txt)
-                                except Exception as e:
-                                    logger.warning(f"Failed to handle txt file: {e}")
+                                if saved_image_path:
+                                    # Calculate destination txt file path
+                                    dest_txt = totxt(saved_image_path)
+                                    try:
+                                        if opts.image_browser_copy_image:
+                                            shutil.copy2(src_txt, dest_txt)
+                                        else:
+                                            shutil.move(src_txt, dest_txt)
+                                    except Exception as e:
+                                        logger.warning(f"Failed to handle txt file: {e}")
                 
-                finally:
-                    # Restore original output directory
-                    shared.opts.outdir_save = original_outdir
+                    finally:
+                        # Restore original output directory
+                        shared.opts.outdir_save = original_outdir
                 
                 # Windows can't move or remove a file that is still open
                 image.close()
