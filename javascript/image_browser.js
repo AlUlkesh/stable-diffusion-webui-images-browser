@@ -331,7 +331,8 @@ async function image_browser_controlnet_send(toTabNum, tab_base_tag, image_index
     let inputImage
     let inputContainer
     if (controlnetType == "single") {
-        inputImage = gradioApp().getElementById(current_tab + "_controlnet_ControlNet_input_image")
+        // Forge Neo numbers the unit even if there is only one
+        inputImage = gradioApp().getElementById(current_tab + "_controlnet_ControlNet_input_image") || gradioApp().getElementById(current_tab + "_controlnet_ControlNet-0_input_image")
     } else {
         const tabs = gradioApp().getElementById(current_tab + "_controlnet_tabs")
         const tab_num = (parseInt(controlnetNum) + 1).toString()
