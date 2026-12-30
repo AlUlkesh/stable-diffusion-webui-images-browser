@@ -522,6 +522,7 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                     original_outdir = shared.opts.outdir_save
                     shared.opts.outdir_save = dest_path
                     original_replace_action = None
+                    original_save_txt = False
                     files_before = None
                     
                     try:
@@ -531,6 +532,10 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                             if hasattr(shared.opts, "save_images_replace_action"):
                                 original_replace_action = shared.opts.save_images_replace_action
                                 shared.opts.save_images_replace_action = "Add number suffix"
+                            # The .txt file of save_files could replace the one of another image, it is written below
+                            if shared.opts.save_txt:
+                                shared.opts.save_txt = False
+                                original_save_txt = True
 
                         # Call the existing save_files function
                         file_result, message_result = save_files(
@@ -573,7 +578,7 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                             return path not in own_files and os.path.exists(path)
                         dest_image_path = base + src_ext
                         number = 0
-                        while is_taken(dest_image_path) or (src_txt_exists and is_taken(totxt(dest_image_path))):
+                        while is_taken(dest_image_path) or ((src_txt_exists or original_save_txt) and is_taken(totxt(dest_image_path))):
                             number += 1
                             dest_image_path = f"{base}-{number}{src_ext}"
                         shutil.copy2(file_name, dest_image_path)
@@ -582,11 +587,15 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                             message = plaintext_to_html(f"Saved: {os.path.relpath(dest_image_path, dest_path)}")
 
                         # Handle .txt file copying/moving manually since save_files doesn't know about it
-                        if src_txt_exists:
+                        if src_txt_exists or original_save_txt:
                             # Calculate destination txt file path
                             dest_txt = totxt(dest_image_path)
                             try:
-                                shutil.copy2(src_txt, dest_txt)
+                                if src_txt_exists:
+                                    shutil.copy2(src_txt, dest_txt)
+                                else:
+                                    with open(dest_txt, "w", encoding="utf8") as file:
+                                        file.write(f"{geninfo}\n")
                             except Exception as e:
                                 # Without a complete copy the original must stay
                                 src_txt_exists = False
@@ -597,6 +606,8 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                         shared.opts.outdir_save = original_outdir
                         if original_replace_action is not None:
                             shared.opts.save_images_replace_action = original_replace_action
+                        if original_save_txt:
+                            shared.opts.save_txt = True
                 
                 # Windows can't move or remove a file that is still open
                 image.close()
