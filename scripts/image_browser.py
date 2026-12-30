@@ -307,8 +307,8 @@ def img_path_add_remove(img_dir, path_recorder, add_remove, img_path_depth):
     if add_remove == "add" or (add_remove == "remove" and img_dir in path_recorder):
         if add_remove == "add":
             path_recorder[img_dir] = {
-                "depth": int(img_path_depth),
-                "path_display": f"{img_dir} [{int(img_path_depth)}]"
+                "depth": int(img_path_depth or 0),
+                "path_display": f"{img_dir} [{int(img_path_depth or 0)}]"
             }
             wib_db.update_path_recorder(img_dir, path_recorder[img_dir]["depth"], path_recorder[img_dir]["path_display"])
         else:
@@ -1162,6 +1162,9 @@ def get_image_page(img_path, page_index, filenames, keyword, sort_by, sort_order
         return [], page_index, [],  "", "",  "", 0, "", None, "", "[]", False, gr.update(visible=False)
         
     img_path, _ = pure_path(img_path)
+    # Emptied number fields are None
+    page_index = page_index or 1
+    img_path_depth = img_path_depth or 0
     filenames = get_all_images(img_path, sort_by, sort_order, keyword, tab_base_tag_box, img_path_depth, ranking_filter, ranking_filter_min, ranking_filter_max, aes_filter_min, aes_filter_max, exif_keyword, negative_prompt_search, use_regex)
     page_index = int(page_index)
     length = len(filenames)
@@ -1226,9 +1229,10 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
         # Version for Gradio 4.0 - 4.15
         image_gallery = [image_gallery_element.image.path for image_gallery_element in image_gallery.root]
 
-    if len(filenames) == 0:
+    if len(filenames) == 0 or page_index is None:
         # This should only happen if webui was stopped and started again and the user clicks on one of the still displayed images.
         # The state with the filenames will be empty then. In that case we return None to prevent further errors and force a page refresh.
+        # Same if the page index was emptied, we don't know which page is displayed then.
         turn_page_switch += 1
         file = None
         tm =  None
@@ -1742,8 +1746,8 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
     to_dir_btn.click(save_image, inputs=[img_file_name, filenames, page_index, turn_page_switch, to_dir_path], outputs=[collected_warning, filenames, page_index, turn_page_switch], show_progress=show_progress_setting)
     #turn page
     first_page.click(lambda s:(1, s + 1) , inputs=[turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
-    next_page.click(lambda p, s: (p + 1, s + 1), inputs=[page_index, turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
-    prev_page.click(lambda p, s: (p - 1, s + 1), inputs=[page_index, turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
+    next_page.click(lambda p, s: ((p or 0) + 1, s + 1), inputs=[page_index, turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
+    prev_page.click(lambda p, s: ((p or 1) - 1, s + 1), inputs=[page_index, turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
     end_page.click(lambda s: (-1, s + 1), inputs=[turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
     load_switch.change(lambda s:(1, s + 1), inputs=[turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
     filename_keyword_search.submit(lambda s:(1, s + 1), inputs=[turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
