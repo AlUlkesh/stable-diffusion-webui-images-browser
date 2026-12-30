@@ -539,10 +539,28 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                         if not saved_image_path:
                             raise FileNotFoundError("saved image not found")
 
+                        # save_files writes the image again and loses animation, other metadata and quality: put the original file in its place
+                        base, ext = os.path.splitext(saved_image_path)
+                        src_ext = os.path.splitext(file_name)[1]
+                        if src_ext.lower() == ext.lower():
+                            src_ext = ext
+                        own_files = [saved_image_path] + [os.path.normpath(f) for f in saved_files if str(f).endswith(".txt")]
+                        def is_taken(path):
+                            return path not in own_files and os.path.exists(path)
+                        dest_image_path = base + src_ext
+                        number = 0
+                        while is_taken(dest_image_path) or (src_txt_exists and is_taken(totxt(dest_image_path))):
+                            number += 1
+                            dest_image_path = f"{base}-{number}{src_ext}"
+                        shutil.copy2(file_name, dest_image_path)
+                        if dest_image_path != saved_image_path:
+                            os.remove(saved_image_path)
+                            message = plaintext_to_html(f"Saved: {os.path.relpath(dest_image_path, dest_path)}")
+
                         # Handle .txt file copying/moving manually since save_files doesn't know about it
                         if src_txt_exists:
                             # Calculate destination txt file path
-                            dest_txt = totxt(saved_image_path)
+                            dest_txt = totxt(dest_image_path)
                             try:
                                 if opts.image_browser_copy_image:
                                     shutil.copy2(src_txt, dest_txt)
