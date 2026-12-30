@@ -1240,7 +1240,7 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
         turn_page_switch += 1
         file = None
         tm =  None
-        hidden = ""
+        hidden = None
         info = ""
     else:
         file_num = int(num) + int(
@@ -1250,7 +1250,7 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
             turn_page_switch += 1
             file = None
             tm =  None
-            hidden = ""
+            hidden = None
             info = ""
         else:
             file = filenames[file_num]
