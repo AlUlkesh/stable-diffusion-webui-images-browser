@@ -691,7 +691,7 @@ def cache_exif(fileinfos):
                             for line in f:
                                 geninfo += line
                         exif_cache[fi_info[0]] = geninfo
-                        wib_db.update_exif_data_by_key(cursor, fi_info[0], geninfo)
+                        wib_db.update_exif_data(cursor, fi_info[0], geninfo)
                         new_exif = new_exif + 1
 
                         m = re.search("(?:aesthetic_score:|Score:) (\d+.\d+)", geninfo, flags=re.IGNORECASE)
