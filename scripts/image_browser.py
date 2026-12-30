@@ -1343,6 +1343,10 @@ def update_exif(img_file_name, key, value):
     else:
         # Nothing to add the value to, leave the file alone
         return None
+
+    if getattr(image, "n_frames", 1) > 1:
+        logger.warning(f"Ranking is only saved in the database, the frames of {img_file_name} would get lost")
+        return None
     
     original_time = os.path.getmtime(img_file_name)
     images.save_image(image, os.path.dirname(img_file_name), "", extension=os.path.splitext(img_file_name)[1][1:], info=geninfo, forced_filename=os.path.splitext(os.path.basename(img_file_name))[0], save_to_dirs=False)
