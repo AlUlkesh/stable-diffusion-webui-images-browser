@@ -397,6 +397,29 @@ def forget_files(filenames):
             except OSError as e:
                 logger.warning(f"Failed to delete thumbnail: {e}")
 
+def copy_file(src, dst):
+    try:
+        shutil.copyfile(src, dst)
+    except shutil.SameFileError:
+        raise
+    except Exception:
+        # Don't leave an incomplete copy
+        remove_files([dst])
+        raise
+    try:
+        shutil.copystat(src, dst)
+    except OSError as e:
+        # Some network drives refuse date and permissions, the copy itself is complete
+        logger.warning(f"Failed to copy date and permissions: {e}")
+
+def remove_files(filenames):
+    for filename in filenames:
+        try:
+            if os.path.exists(filename):
+                os.remove(filename)
+        except OSError as e:
+            logger.warning(f"Failed to remove file: {e}")
+
 def reduplicative_file_move(src, dst):
     def same_name_file(basename, path):
         name, ext = os.path.splitext(basename)
@@ -428,15 +451,15 @@ def reduplicative_file_move(src, dst):
     if is_taken(save_name):
         save_name = os.path.join(dst, same_name_file(name, dst))
     if opts.image_browser_copy_image:
-        shutil.copy2(src, save_name)
+        copy_file(src, save_name)
     else:
-        shutil.move(src, save_name)
+        shutil.move(src, save_name, copy_file)
     if src_txt_exists:
         try:
             if opts.image_browser_copy_image:
-                shutil.copy2(src_txt, totxt(save_name))
+                copy_file(src_txt, totxt(save_name))
             else:
-                shutil.move(src_txt, totxt(save_name))
+                shutil.move(src_txt, totxt(save_name), copy_file)
         except Exception as e:
             # Must not raise, the file has already been moved or copied
             logger.warning(f"Failed to handle txt file: {e}")
@@ -454,7 +477,17 @@ def move_ranking(src, dst):
         logger.warning(f"Failed to move or copy ranking: {e}")
 
 def list_files(path):
-    return {os.path.normpath(os.path.join(root, file)) for root, _, files in os.walk(path) for file in files}
+    # Subdirectories can be links, also to a directory that has already been read
+    filenames = set()
+    read_dirs = set()
+    for root, dirs, files in os.walk(path, followlinks=True):
+        root = os.path.realpath(root)
+        if root in read_dirs:
+            dirs.clear()
+        else:
+            read_dirs.add(root)
+            filenames.update(os.path.join(root, file) for file in files)
+    return filenames
 
 def is_save_files_expects_tuple():
     result = True
@@ -518,12 +551,18 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
 
                 # Other saves must wait, they would use our destination
                 with save_files_lock:
+                    if not os.path.exists(file_name):
+                        # Moved by another save in the meantime
+                        image.close()
+                        return "<div style='color:#999'>Image not found (may have been already moved)</div>", filenames, page_index, turn_page_switch
+
                     # Temporarily change the output directory to our destination
                     original_outdir = shared.opts.outdir_save
                     shared.opts.outdir_save = dest_path
                     original_replace_action = None
                     original_save_txt = False
                     files_before = None
+                    own_files = []
                     
                     try:
                         # Without a number in the filename, save_files could replace a file with the same name
@@ -557,11 +596,14 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                                     break
 
                         if saved_image_path and files_before is not None:
-                            new_files = list_files(dest_path) - files_before
-                            if saved_image_path not in new_files:
+                            saved_dir, saved_name = os.path.split(saved_image_path)
+                            real_dir = os.path.realpath(saved_dir)
+                            new_names = [os.path.basename(f) for f in list_files(dest_path) - files_before if os.path.dirname(f) == real_dir]
+                            if saved_name not in new_names:
                                 # A1111 returns the filename without the suffix it has added
-                                base, ext = os.path.splitext(saved_image_path)
-                                saved_image_path = next((f for f in new_files if f.startswith(f"{base}-") and f.endswith(ext)), None)
+                                base, ext = os.path.splitext(saved_name)
+                                saved_name = next((f for f in new_names if f.startswith(f"{base}-") and f.endswith(ext)), None)
+                                saved_image_path = os.path.join(saved_dir, saved_name) if saved_name else None
                                 if saved_image_path:
                                     message = plaintext_to_html(f"Saved: {os.path.relpath(saved_image_path, dest_path)}")
 
@@ -581,7 +623,8 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                         while is_taken(dest_image_path) or ((src_txt_exists or original_save_txt) and is_taken(totxt(dest_image_path))):
                             number += 1
                             dest_image_path = f"{base}-{number}{src_ext}"
-                        shutil.copy2(file_name, dest_image_path)
+                        own_files.append(dest_image_path)
+                        copy_file(file_name, dest_image_path)
                         if dest_image_path != saved_image_path:
                             os.remove(saved_image_path)
                             message = plaintext_to_html(f"Saved: {os.path.relpath(dest_image_path, dest_path)}")
@@ -592,7 +635,7 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                             dest_txt = totxt(dest_image_path)
                             try:
                                 if src_txt_exists:
-                                    shutil.copy2(src_txt, dest_txt)
+                                    copy_file(src_txt, dest_txt)
                                 else:
                                     with open(dest_txt, "w", encoding="utf8") as file:
                                         file.write(f"{geninfo}\n")
@@ -601,6 +644,11 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                                 src_txt_exists = False
                                 logger.warning(f"Failed to handle txt file: {e}")
                 
+                    except Exception:
+                        # The original image is still in its place, don't leave a second one
+                        remove_files([f for f in own_files if os.path.realpath(f) != os.path.realpath(file_name)])
+                        raise
+
                     finally:
                         # Restore original output directory
                         shared.opts.outdir_save = original_outdir
@@ -609,19 +657,20 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                         if original_save_txt:
                             shared.opts.save_txt = True
                 
-                # Windows can't move or remove a file that is still open
-                image.close()
+                    # Windows can't move or remove a file that is still open
+                    image.close()
 
-                # If we're moving (not copying), remove the original file
+                    # If we're moving (not copying), remove the original file
+                    if not opts.image_browser_copy_image:
+                        try:
+                            os.remove(file_name)
+                            # txt file has been copied above
+                            if src_txt_exists and os.path.exists(src_txt):
+                                os.remove(src_txt)
+                        except Exception as e:
+                            logger.warning(f"Failed to remove original file: {e}")
+
                 if not opts.image_browser_copy_image:
-                    try:
-                        os.remove(file_name)
-                        # txt file has been copied above
-                        if src_txt_exists and os.path.exists(src_txt):
-                            os.remove(src_txt)
-                    except Exception as e:
-                        logger.warning(f"Failed to remove original file: {e}")
-                    
                     # Force page refresh with checking filenames
                     filenames = []
                     turn_page_switch += 1
