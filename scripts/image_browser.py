@@ -368,7 +368,7 @@ def totxt(file):
 
 def tab_select():
     path_recorder, path_recorder_formatted, path_recorder_unformatted = read_path_recorder()
-    return path_recorder, gr.update(choices=path_recorder_unformatted)
+    return path_recorder, gr.update(choices=path_recorder_formatted), gr.update(choices=path_recorder_unformatted)
 
 def js_logs_output(js_log):
     logger.debug(f"js_log: {js_log}")
@@ -1818,11 +1818,21 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
         inputs=[img_path, path_recorder, img_path_add, img_path_depth], 
         outputs=[path_recorder, img_path_browser],
         show_progress=show_progress_setting
+    ).then(
+        fn=tab_select,
+        inputs=[],
+        outputs=[path_recorder, img_path_browser, to_dir_saved],
+        show_progress=show_progress_setting
     )
     img_path_remove_button.click(
         fn=img_path_add_remove, 
         inputs=[img_path, path_recorder, img_path_remove, img_path_depth],
         outputs=[path_recorder, img_path_browser],
+        show_progress=show_progress_setting
+    ).then(
+        fn=tab_select,
+        inputs=[],
+        outputs=[path_recorder, img_path_browser, to_dir_saved],
         show_progress=show_progress_setting
     )
     maint_exif_rebuild.click(
@@ -1902,13 +1912,13 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
         except:
             pass
     
+    current_gr_tab.select(
+        fn=tab_select, 
+        inputs=[],
+        outputs=[path_recorder, img_path_browser, to_dir_saved],
+        show_progress=show_progress_setting
+    )
     if standard_ui:
-        current_gr_tab.select(
-            fn=tab_select, 
-            inputs=[],
-            outputs=[path_recorder, to_dir_saved],
-            show_progress=show_progress_setting
-        )
         open_folder_button.click(
             fn=lambda: open_folder(dir_name),
             inputs=[],
