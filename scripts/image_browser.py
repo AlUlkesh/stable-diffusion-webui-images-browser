@@ -664,6 +664,7 @@ def cache_exif(fileinfos):
         for fi_info in fileinfos:
             found_exif = False
             found_aes = False
+            scan_again = False
             if fi_info[0] in exif_cache:
                 found_exif = True
             if fi_info[0] in aes_cache:
@@ -690,17 +691,19 @@ def cache_exif(fileinfos):
                         logger.warning(f"DecompressionBombError: {e}: {fi_info[0]}")
                     except PermissionError as e:
                         allExif = False
+                        scan_again = True
                         logger.warning(f"PermissionError: {e}: {fi_info[0]}")
                     except FileNotFoundError as e:
                         allExif = False
+                        scan_again = True
                         logger.warning(f"FileNotFoundError: {e}: {fi_info[0]}")
                     except OSError as e:
+                        allExif = False
+                        # Errors without errno are from PIL, the image itself is damaged
+                        scan_again = e.errno is not None
                         if e.errno == 22:
                             logger.warning(f"Caught OSError with error code 22: {fi_info[0]}")
-                            # Not saved, scan it again next time
-                            continue
                         else:
-                            allExif = False
                             logger.warning(f"OSError: {e}: {fi_info[0]}")
                     except Exception as e:
                         # E.g. a damaged EXIF block, one image must not stop the scan
@@ -736,6 +739,9 @@ def cache_exif(fileinfos):
                         wib_db.update_exif_data_by_key(cursor, fi_info[0], "aesthetic_score", aes_value)
                         new_aes = new_aes + 1
                     except Exception:
+                        if scan_again:
+                            # The image could not be read, e.g. network drive not available. Not saved, scan it again next time
+                            continue
                         if is_img:
                             logger.warning(f"cache_exif: No EXIF in image or txt file for {fi_info[0]}")
                         # Saved with defaults to not scan it again next time
