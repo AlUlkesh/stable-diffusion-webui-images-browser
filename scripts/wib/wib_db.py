@@ -308,7 +308,7 @@ def split_exif_data(info):
 
 def update_exif_data(cursor, file, info):
     prompt, negative_prompt, key_value_pairs = split_exif_data(info)
-    if key_value_pairs:
+    if key_value_pairs or prompt or negative_prompt:
         try:
             cursor.execute('''
             INSERT INTO exif_data (file, key, value)
