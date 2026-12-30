@@ -752,8 +752,9 @@ def exif_delete_0(maint_wait):
     if opts.image_browser_scan_exif:
         with wib_db.transaction() as cursor:
             wib_db.delete_exif_0(cursor)
-        exif_cache = wib_db.load_exif_data(exif_cache)
-        aes_cache = wib_db.load_aes_data(aes_cache)
+        # Start empty, so that the deleted entries are read from the files again
+        exif_cache = wib_db.load_exif_data({})
+        aes_cache = wib_db.load_exif_data_by_key({}, "aesthetic_score", "Score")
         maint_last_msg = "Delete finished"
     else:
         maint_last_msg = "Exif cache not enabled in settings"
