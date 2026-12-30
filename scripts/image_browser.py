@@ -1368,7 +1368,9 @@ def update_exif(img_file_name, key, value):
             return None
         return geninfo
 
-    images.save_image(image, os.path.dirname(img_file_name), "", extension=os.path.splitext(img_file_name)[1][1:], info=geninfo, forced_filename=os.path.splitext(os.path.basename(img_file_name))[0], save_to_dirs=False)
+    # Keep the other texts of the image, e.g. a ComfyUI workflow
+    existing_info = {k: v for k, v in items.items() if isinstance(v, str)}
+    images.save_image(image, os.path.dirname(img_file_name), "", extension=os.path.splitext(img_file_name)[1][1:], info=geninfo, existing_info=existing_info, forced_filename=os.path.splitext(os.path.basename(img_file_name))[0], save_to_dirs=False)
     os.utime(img_file_name, (original_time, original_time))
     return geninfo
 
