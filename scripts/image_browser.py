@@ -12,6 +12,7 @@ from typing import List, Tuple
 import base64
 import codecs
 import csv
+import errno
 import gradio as gr
 import hashlib
 import importlib
@@ -619,7 +620,23 @@ def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) 
     logger.debug(f"curr_path: {curr_path}")
     if curr_path == "":
         return image_list
-    f_list = [(os.path.join(curr_path, entry.name), entry.stat()) for entry in os.scandir(curr_path)]
+    try:
+        entries = list(os.scandir(curr_path))
+    except OSError as e:
+        if current_depth == 0 and tab_base_tag_box not in ("", "image_browser_tab_all"):
+            # The displayed directory itself, don't show it as empty
+            raise
+        logger.warning(f"Directory skipped: {e}")
+        return image_list
+    f_list = []
+    for entry in entries:
+        try:
+            f_list.append((os.path.join(curr_path, entry.name), entry.stat()))
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                # Links to a parent directory would list the same files over and over
+                raise
+            logger.warning(f"File skipped: {e}")
     for f_info in f_list:
         fname, fstat = f_info
         if os.path.splitext(fname)[1].lower() in image_ext_list or os.path.splitext(fname)[1].lower() in video_ext_list:
