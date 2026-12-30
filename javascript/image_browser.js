@@ -167,6 +167,12 @@ function image_browser_preview_open(tab_base_tag) {
     return gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").querySelector(".preview") !== null
 }
 
+function image_browser_close_button(tab_base_tag) {
+    // The close button is the last icon of the preview, there can be others (Download) before it. Its label depends on the language
+    const preview_icons = gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").querySelectorAll(".preview svg")
+    return preview_icons.length > 0 ? preview_icons[preview_icons.length - 1].closest("button") : null
+}
+
 async function image_browser_refresh_current_page_preview() { 
     if (image_browser_debug) console.log("image_browser_refresh_current_page_preview:start")
     await image_browser_delay(200)
@@ -191,10 +197,9 @@ async function image_browser_turnpage(tab_base_tag) {
     while (!image_browser_started) {
         await image_browser_delay(200)
     }
-    const gallery = gradioApp().querySelector(`#${tab_base_tag}_image_browser`)
     let clear
     try {
-        clear = gallery.querySelector("button[aria-label='Clear']")
+        clear = image_browser_close_button(tab_base_tag)
         if (clear) {
             clear.click()
         }
@@ -561,10 +566,8 @@ function image_browser_start() {
                     preview.addEventListener('keydown', image_browser_keydown_preview)
                 }
 
-                // The close button is the last icon of the preview, there can be others (Download) before it. Its label depends on the language
-                const preview_icons = gradioApp().getElementById(tab_base_tag + '_image_browser_gallery').querySelectorAll(".preview svg")
-                if (preview_icons.length > 0) {
-                    const cls_btn = preview_icons[preview_icons.length - 1].closest("button")
+                const cls_btn = image_browser_close_button(tab_base_tag)
+                if (cls_btn) {
                     cls_btn.removeEventListener('click', image_browser_click_clear)
                     cls_btn.addEventListener('click', image_browser_click_clear)
                 }
