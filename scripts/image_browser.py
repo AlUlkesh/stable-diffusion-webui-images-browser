@@ -1014,11 +1014,12 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
     else:
         sort_values = {}
         if exif_cache:
-            pattern = re.compile("(?<=" + re.escape(sort_by + ":") + ").*?(?=(,|$))", flags=re.DOTALL | re.IGNORECASE)
+            # Only the whole key ("Steps", not "Hires steps"). The last one, because the prompt comes first
+            pattern = re.compile(r"(?:^|[,\n])\s*" + re.escape(sort_by + ":") + r"([^,\n]*)", flags=re.IGNORECASE)
             for fi_info in fileinfos:
-                match = pattern.search(exif_cache[fi_info[0]])
-                if match:
-                    sort_values[fi_info[0]] = match.group().strip()
+                matches = pattern.findall(exif_cache[fi_info[0]])
+                if matches:
+                    sort_values[fi_info[0]] = matches[-1].strip()
                 else:
                     sort_values[fi_info[0]] = "0"
                 if sort_by == "aesthetic_score":
@@ -1029,6 +1030,9 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
                         sort_values[fi_info[0]] = "0"
             if sort_by == "aesthetic_score" or sort_by == "cfg scale":
                 sort_float = True
+                for file, value in sort_values.items():
+                    if not isinstance(atof(value), float):
+                        sort_values[file] = "0"
             else:
                 sort_float = False
 
