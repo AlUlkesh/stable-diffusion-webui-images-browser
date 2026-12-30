@@ -12,7 +12,6 @@ from typing import List, Tuple
 import base64
 import codecs
 import csv
-import errno
 import gradio as gr
 import hashlib
 import importlib
@@ -615,11 +614,16 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
 
     return new_file_list, 1, turn_page_switch, visible_num, new_image_page_list, select_image, json.dumps(new_image_page_list)
 
-def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) -> List[Tuple[str, os.stat_result, str, int]]:
+def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth, parents=()) -> List[Tuple[str, os.stat_result, str, int]]:
     global current_depth
     logger.debug(f"curr_path: {curr_path}")
     if curr_path == "":
         return image_list
+    real_path = wib_db.add_sep(os.path.realpath(curr_path))
+    if any(parent.startswith(real_path) for parent in parents):
+        # Links to a parent directory would list the same files over and over
+        return image_list
+    parents = parents + (real_path,)
     try:
         entries = list(os.scandir(curr_path))
     except OSError as e:
@@ -633,9 +637,6 @@ def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) 
         try:
             f_list.append((os.path.join(curr_path, entry.name), entry.stat()))
         except OSError as e:
-            if e.errno == errno.ELOOP:
-                # Links to a parent directory would list the same files over and over
-                raise
             logger.warning(f"File skipped: {e}")
     for f_info in f_list:
         fname, fstat = f_info
@@ -644,7 +645,7 @@ def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) 
         elif stat.S_ISDIR(fstat.st_mode):
             if (opts.image_browser_with_subdirs and tab_base_tag_box != "image_browser_tab_others") or (tab_base_tag_box == "image_browser_tab_all") or (tab_base_tag_box == "image_browser_tab_others" and img_path_depth != 0 and (current_depth < img_path_depth or img_path_depth < 0)):
                 current_depth = current_depth + 1
-                image_list = traverse_all_files(fname, image_list, tab_base_tag_box, img_path_depth)
+                image_list = traverse_all_files(fname, image_list, tab_base_tag_box, img_path_depth, parents)
                 current_depth = current_depth - 1
     return image_list
 
