@@ -667,8 +667,8 @@ def update_path_recorder_mult(cursor, update_from, update_to):
     return
 
 def update_exif_data_mult(cursor, update_from, update_to):
-    update_from = update_from + os.path.sep
-    update_to = update_to + os.path.sep
+    update_from = os.path.join(update_from, "")
+    update_to = os.path.join(update_to, "")
     # Files already read in the new directory keep their data
     cursor.execute(f'''
     UPDATE OR IGNORE exif_data
@@ -680,8 +680,8 @@ def update_exif_data_mult(cursor, update_from, update_to):
     return
 
 def update_ranking_mult(cursor, update_from, update_to):
-    update_from = update_from + os.path.sep
-    update_to = update_to + os.path.sep
+    update_from = os.path.join(update_from, "")
+    update_to = os.path.join(update_to, "")
     # Files already ranked in the new directory keep their ranking and hash
     cursor.execute(f'''
     UPDATE OR REPLACE filehash
