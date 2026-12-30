@@ -104,7 +104,7 @@ openoutpaint = False
 controlnet = False
 js_dummy_return = None
 log_file = os.path.join(scripts.basedir(), "image_browser.log")
-optimized_cache = None
+optimized_cache = os.path.join(tempfile.gettempdir(),"optimized")
 show_progress_setting = True
 gradio_min = "3.23.0"
 gradio3_new_gallery_syntax = "3.39.0"
@@ -381,6 +381,22 @@ def ranking_filter_settings(page_index, turn_page_switch, ranking_filter):
     page_index = 1
     return page_index, turn_page_switch + 1, gr.update(interactive=interactive), gr.update(interactive=interactive)
 
+def forget_files(filenames):
+    # A new file can get the same path, it must not inherit thumbnail, exif data and ranking
+    try:
+        wib_db.delete_files(filenames)
+    except Exception as e:
+        logger.warning(f"Failed to delete files from database: {e}")
+    for filename in filenames:
+        exif_cache.pop(filename, None)
+        aes_cache.pop(filename, None)
+        for cache_path in hash_image_path(filename):
+            try:
+                if os.path.exists(cache_path):
+                    os.remove(cache_path)
+            except OSError as e:
+                logger.warning(f"Failed to delete thumbnail: {e}")
+
 def reduplicative_file_move(src, dst):
     def same_name_file(basename, path):
         name, ext = os.path.splitext(basename)
@@ -437,7 +453,7 @@ def move_ranking(src, dst):
         dst = os.path.join(os.path.realpath(os.path.dirname(dst)), os.path.basename(dst))
         wib_db.update_ranking(dst, wib_db.select_ranking(src))
         if not os.path.exists(src):
-            wib_db.update_ranking(src, "None")
+            forget_files([src])
     except Exception as e:
         logger.warning(f"Failed to move or copy ranking: {e}")
 
@@ -652,12 +668,14 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
         new_file_list = filenames[:index_files] + filenames[index_files + delete_num:]
         new_image_page_list = image_page_list[:index_on_page] + image_page_list[index_on_page + delete_num:]
 
+        deleted_files = []
         for i in range(index_files, index_files + delete_num):
             if os.path.exists(filenames[i]):
                 if opts.image_browser_delete_message:
                     print(f"Deleting file {filenames[i]}")
                 try:
                     delete_recycle(filenames[i])
+                    deleted_files.append(filenames[i])
                     if opts.image_browser_txt_files:
                         txt_file = totxt(filenames[i])
                         if os.path.exists(txt_file):
@@ -670,6 +688,8 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
                 print(f"File does not exist {filenames[i]}")
                 # If we reach this point (which we shouldn't), things are messed up, better force a page refresh
                 refresh = True
+
+        forget_files(deleted_files)
 
         # Off-screen images don't count
         visible_num = len(new_image_page_list)

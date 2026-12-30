@@ -687,6 +687,21 @@ def update_ranking_mult(cursor, update_from, update_to):
 
     return
 
+def delete_files(files):
+    with transaction() as cursor:
+        for file in files:
+            cursor.execute('''
+            DELETE FROM exif_data
+            WHERE file = ?
+            ''', (file,))
+
+            cursor.execute('''
+            DELETE FROM ranking
+            WHERE file = ?
+            ''', (file,))
+
+    return
+
 def delete_exif_0(cursor):
     cursor.execute('''
     DELETE FROM exif_data
