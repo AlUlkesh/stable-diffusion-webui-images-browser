@@ -1450,7 +1450,11 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
     if standard_ui:
         dir_name = str(Path(dir_name))
         if not os.path.exists(dir_name) and tab.name != "All":
-            os.makedirs(dir_name)
+            try:
+                os.makedirs(dir_name)
+            except OSError as e:
+                # E.g. a disk that is not connected, the other tabs still work
+                logger.error(f"Directory of tab {tab.name} could not be created: {e}")
 
     with gr.Row():                 
         path_recorder = gr.State(path_recorder)
