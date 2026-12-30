@@ -1116,8 +1116,8 @@ def get_thumbnail(image_video, image_list):
                         extract_video_frame(image_path, 1, cache_video_path)
                         image = Image.open(cache_video_path)
                     image.load()
-                except (OSError, SyntaxError):
-                    # If PIL cannot open or read the image, use the original path
+                except (OSError, SyntaxError, Image.DecompressionBombError):
+                    # If PIL cannot open or read the image, or it is too large for PIL, use the original path
                     thumbnail_list.append(image_path)
                     continue
                 try:
