@@ -1004,6 +1004,12 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
                     sort_values[fi_info[0]] = match.group().strip()
                 else:
                     sort_values[fi_info[0]] = "0"
+                if sort_by == "aesthetic_score":
+                    if sort_values[fi_info[0]] == "0":
+                        # aes_cache also has the values of "Score:"
+                        sort_values[fi_info[0]] = aes_cache.get(fi_info[0], "0")
+                    if not isinstance(atof(sort_values[fi_info[0]]), float):
+                        sort_values[fi_info[0]] = "0"
             if sort_by == "aesthetic_score" or sort_by == "cfg scale":
                 sort_float = True
             else:
