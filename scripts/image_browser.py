@@ -489,6 +489,19 @@ def list_files(path):
             filenames.update(os.path.join(root, file) for file in files)
     return filenames
 
+def rename_in_log(path, old_name, new_name):
+    # save_files has just added a row with the old name at the end of its log.csv
+    try:
+        with open(os.path.join(path, "log.csv"), "r+b") as file:
+            log = file.read()
+            position = log.rfind(old_name.encode("utf8"))
+            if position >= 0:
+                file.seek(position)
+                file.write(new_name.encode("utf8") + log[position + len(old_name.encode("utf8")):])
+                file.truncate()
+    except Exception as e:
+        logger.warning(f"Failed to update log.csv: {e}")
+
 def is_save_files_expects_tuple():
     result = True
     try:
@@ -595,6 +608,9 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                                     saved_image_path = os.path.normpath(saved_file)
                                     break
 
+                        if saved_image_path:
+                            logged_name = os.path.relpath(saved_image_path, dest_path)
+
                         if saved_image_path and files_before is not None:
                             saved_dir, saved_name = os.path.split(saved_image_path)
                             real_dir = os.path.realpath(saved_dir)
@@ -628,6 +644,10 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                         if dest_image_path != saved_image_path:
                             os.remove(saved_image_path)
                             message = plaintext_to_html(f"Saved: {os.path.relpath(dest_image_path, dest_path)}")
+
+                        dest_name = os.path.relpath(dest_image_path, dest_path)
+                        if dest_name != logged_name and getattr(shared.opts, "save_write_log_csv", True):
+                            rename_in_log(dest_path, logged_name, dest_name)
 
                         # Handle .txt file copying/moving manually since save_files doesn't know about it
                         if src_txt_exists or original_save_txt:
