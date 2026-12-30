@@ -353,7 +353,8 @@ async function image_browser_controlnet_send(toTabNum, tab_base_tag, image_index
         inputImage = gradioApp().getElementById(current_tab + "_controlnet_ControlNet-" + controlnetNum.toString() + "_input_image")
     }
     try {
-        inputContainer = inputImage.querySelector('div[data-testid="image"]')
+        // In Forge Neo the image is a canvas without this div
+        inputContainer = inputImage.querySelector('div[data-testid="image"]') || inputImage
     } catch (e) {}
 
     const input = inputContainer.querySelector("input[type='file']")
