@@ -1309,9 +1309,10 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
                     try:
                         with Image.open(file) as image:
                             _, geninfo, info = modules.extras.run_pnginfo(image)
-                    except UnidentifiedImageError as e:
+                    except Exception as e:
+                        # E.g. a damaged EXIF block
                         info = ""
-                        logger.warning(f"UnidentifiedImageError: {e}")
+                        logger.warning(f"{type(e).__name__}: {e}: {file}")
                 if opts.image_browser_use_thumbnail:
                     image_gallery[int(num)] = filenames[file_num]
             else:
@@ -2004,9 +2005,11 @@ def run_pnginfo(image, image_path, image_file_name):
     try:
         geninfo, items = images.read_info_from_image(image)
         info = pnginfo2html(geninfo, items)
-    except UnidentifiedImageError as e:
+    except Exception as e:
+        # E.g. a damaged EXIF block
         geninfo = None
         info = ""
+        logger.warning(f"{type(e).__name__}: {e}: {image_file_name}")
     
     if geninfo is None:
         try:
