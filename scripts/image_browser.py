@@ -683,7 +683,12 @@ def cache_exif(fileinfos):
                             # Not saved, scan it again next time
                             continue
                         else:
-                            raise
+                            allExif = False
+                            logger.warning(f"OSError: {e}: {fi_info[0]}")
+                    except Exception as e:
+                        # E.g. a damaged EXIF block, one image must not stop the scan
+                        allExif = False
+                        logger.warning(f"{type(e).__name__}: {e}: {fi_info[0]}")
                 if allExif:
                     exif_cache[fi_info[0]] = allExif
                     wib_db.update_exif_data(cursor, fi_info[0], allExif)
