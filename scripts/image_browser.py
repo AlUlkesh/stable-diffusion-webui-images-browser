@@ -1397,7 +1397,7 @@ def update_exif(img_file_name, key, value):
 
 def update_ranking(img_file_name, ranking_current, ranking, img_file_info):
     # ranking = None is different than ranking = "None"! None means no radio button selected. "None" means radio button called "None" selected.
-    if ranking is None or os.path.splitext(img_file_name)[1] not in image_ext_list:
+    if ranking is None or os.path.splitext(img_file_name)[1].lower() not in image_ext_list:
         return ranking_current, None, img_file_info
 
     saved_ranking, _ = get_ranking(img_file_name)
