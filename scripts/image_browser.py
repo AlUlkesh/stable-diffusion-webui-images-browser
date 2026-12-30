@@ -987,8 +987,8 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
             filenames = [finfo[0] for finfo in fileinfos]
         except Exception as e:
             logger.error(f"Database error in get_all_images: {str(e)}")
-            # Return what we have in case of error
-            filenames = [finfo[0] for finfo in fileinfos]
+            # Don't show the images without the filters
+            raise
     else:
         filenames = [finfo[0] for finfo in fileinfos]
     
