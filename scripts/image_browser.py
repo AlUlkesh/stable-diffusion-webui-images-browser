@@ -425,26 +425,22 @@ def reduplicative_file_move(src, dst):
         src_txt = totxt(src)
         if os.path.exists(src_txt):
             src_txt_exists = True
-    if not is_taken(save_name):
-        if opts.image_browser_copy_image:
-            shutil.copy2(src, dst)
-            if opts.image_browser_txt_files and src_txt_exists:
-                shutil.copy2(src_txt, dst)
-        else:
-            shutil.move(src, dst)
-            if opts.image_browser_txt_files and src_txt_exists:
-                shutil.move(src_txt, dst)
+    if is_taken(save_name):
+        save_name = os.path.join(dst, same_name_file(name, dst))
+    if opts.image_browser_copy_image:
+        shutil.copy2(src, save_name)
     else:
-        name = same_name_file(name, dst)
-        if opts.image_browser_copy_image:
-            shutil.copy2(src, os.path.join(dst, name))
-            if opts.image_browser_txt_files and src_txt_exists:
-                shutil.copy2(src_txt, totxt(os.path.join(dst, name)))
-        else:
-            shutil.move(src, os.path.join(dst, name))
-            if opts.image_browser_txt_files and src_txt_exists:
-                shutil.move(src_txt, totxt(os.path.join(dst, name)))
-    return os.path.join(dst, name)
+        shutil.move(src, save_name)
+    if src_txt_exists:
+        try:
+            if opts.image_browser_copy_image:
+                shutil.copy2(src_txt, totxt(save_name))
+            else:
+                shutil.move(src_txt, totxt(save_name))
+        except Exception as e:
+            # Must not raise, the file has already been moved or copied
+            logger.warning(f"Failed to handle txt file: {e}")
+    return save_name
 
 def move_ranking(src, dst):
     # Must not raise, the file has already been moved or copied
