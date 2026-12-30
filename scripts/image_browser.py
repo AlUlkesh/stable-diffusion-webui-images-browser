@@ -1195,7 +1195,7 @@ def get_image_page(img_path, page_index, filenames, keyword, sort_by, sort_order
     visible_num = num_of_imgs_per_page if visible_num == 0 else visible_num
 
     load_info = "<div style='color:#999; font-size:10px' align='center'>"
-    load_info += f"{length} images in this directory, divided into {int((length + 1) // num_of_imgs_per_page  + 1)} pages"
+    load_info += f"{length} images in this directory, divided into {max_page_index} pages"
     load_info += "</div>"
 
     return filenames, gr.update(value=page_index, label=f"Page Index ({page_index}/{max_page_index})"), thumbnail_list,  "", "",  "", visible_num, gr.update(value=load_info, visible=bool(load_info)), None, json.dumps(image_list), image_browser_img_info, False, gr.update(visible=False)
