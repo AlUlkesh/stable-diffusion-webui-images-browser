@@ -1369,6 +1369,13 @@ def update_exif(img_file_name, key, value):
     if getattr(image, "n_frames", 1) > 1:
         logger.warning(f"Ranking is only saved in the database, the frames of {img_file_name} would get lost")
         return None
+
+    if image.format == "PNG":
+        # Exif data and the texts of NovelAI are read instead of the parameters text, the value would never be found there
+        image.info["parameters"] = key
+        if images.read_info_from_image(image)[0] != key:
+            logger.warning(f"Ranking is only saved in the database, {img_file_name} doesn't use the parameters text")
+            return None
     
     original_time = os.path.getmtime(img_file_name)
     temp_file_name = f"{img_file_name}.tmp"
