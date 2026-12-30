@@ -363,6 +363,16 @@ def totxt(file):
 
     return file_txt
 
+def read_txt(file_txt):
+    try:
+        # The webui always writes .txt files as UTF-8
+        with open(file_txt, encoding="utf-8-sig") as f:
+            return f.read()
+    except UnicodeDecodeError:
+        # Written by another program in the encoding of the system
+        with open(file_txt, errors="replace") as f:
+            return f.read()
+
 def tab_select():
     path_recorder, path_recorder_formatted, path_recorder_unformatted = read_path_recorder()
     return path_recorder, gr.update(choices=path_recorder_unformatted)
@@ -686,10 +696,7 @@ def cache_exif(fileinfos):
                 else:
                     try:
                         filename = os.path.splitext(fi_info[0])[0] + ".txt"
-                        geninfo = ""
-                        with open(filename) as f:
-                            for line in f:
-                                geninfo += line
+                        geninfo = read_txt(filename)
                         exif_cache[fi_info[0]] = geninfo
                         wib_db.update_exif_data(cursor, fi_info[0], geninfo)
                         new_exif = new_exif + 1
@@ -1966,9 +1973,7 @@ def run_pnginfo(image, image_path, image_file_name):
         try:
             filename = os.path.splitext(image_file_name)[0] + ".txt"
             geninfo = ""
-            with open(filename) as f:
-                for line in f:
-                    geninfo += line
+            geninfo = read_txt(filename)
         except Exception:
             logger.warning(f"run_pnginfo: No EXIF in image or txt file")
 
