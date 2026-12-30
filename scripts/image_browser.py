@@ -452,6 +452,7 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
             # First, we need to prepare the data in the format expected by save_files
             
             # Read image metadata
+            image = None
             try:
                 image = Image.open(file_name)
                 geninfo, items = images.read_info_from_image(image)
@@ -527,6 +528,9 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                     # Restore original output directory
                     shared.opts.outdir_save = original_outdir
                 
+                # Windows can't move or remove a file that is still open
+                image.close()
+
                 # If we're moving (not copying), remove the original file
                 if not opts.image_browser_copy_image:
                     try:
@@ -543,6 +547,8 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                 
             except Exception as e:
                 logger.warning(f"Failed to use save_files function, falling back to reduplicative_file_move: {e}")
+                if image is not None:
+                    image.close()
                 # Fallback to original method
                 reduplicative_file_move(file_name, dest_path)
                 message = f"<div style='color:#999'>{copied_moved[opts.image_browser_copy_image]} to {dest_path}</div>"
