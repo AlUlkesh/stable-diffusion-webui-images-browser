@@ -395,6 +395,7 @@ def reduplicative_file_move(src, dst):
                         if int(number) > max_num:
                             max_num = int(number)
         return f"{name}({max_num + 1}){ext}"
+    os.makedirs(dst, exist_ok=True)
     name = os.path.basename(src)
     save_name = os.path.join(dst, name)
     src_txt_exists = False
