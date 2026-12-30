@@ -1164,7 +1164,7 @@ def get_image_page(img_path, page_index, filenames, keyword, sort_by, sort_order
     if not img_path:
         return [], page_index, [],  "", "",  "", 0, "", None, "", "[]", False, gr.update(visible=False)
         
-    img_path, _ = pure_path(img_path)
+    img_path = os.path.realpath(img_path)
     # Emptied number fields are None
     page_index = page_index or 1
     img_path_depth = img_path_depth or 0
@@ -1289,6 +1289,10 @@ def change_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, i
     warning, main_panel, img_path_browser, path_recorder, load_switch, img_path, img_path_depth = change_dir("dropdown", img_dir, path_recorder, load_switch, img_path_browser, img_path_depth)
     return gr.update(value=warning, visible=bool(warning)), gr.update(visible=main_panel), img_path_browser, path_recorder, load_switch, img_path, img_path_depth
 
+def change_dir_saved(img_dir, path_recorder, load_switch, img_path_browser, img_path_depth):
+    warning, main_panel, img_path_browser, path_recorder, load_switch, img_path, img_path_depth = change_dir("saved", img_dir, path_recorder, load_switch, img_path_browser, img_path_depth)
+    return gr.update(value=warning, visible=bool(warning)), gr.update(visible=main_panel), img_path_browser, path_recorder, load_switch, img_path, img_path_depth
+
 def change_to_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, img_path_depth):
     # The destination has no depth, leave the one of the displayed directory alone
     return change_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, img_path_depth)[:-1]
@@ -1303,10 +1307,14 @@ def change_dir(change_dir_type, img_dir, path_recorder, load_switch, img_path_br
         return warning_style(warning), False, img_path_browser, path_recorder, load_switch, img_dir, img_path_depth_org
 
     # Selected with dropdown, but nothing actually selected
-    if change_dir_type == "dropdown" and (not img_dir or img_dir == none_select):
+    if change_dir_type != "textbox" and (not img_dir or img_dir == none_select):
         return warning, True, gr.update(), path_recorder, load_switch, gr.update(), img_path_depth_org
 
-    img_dir, img_path_depth = pure_path(img_dir)
+    if change_dir_type != "saved" and os.path.isdir(img_dir):
+        # Only saved directories always end with their depth, here " [n]" can be part of the name
+        img_dir, img_path_depth = os.path.realpath(img_dir), 0
+    else:
+        img_dir, img_path_depth = pure_path(img_dir)
     try:
         if os.path.exists(img_dir):
             try:
@@ -1729,7 +1737,7 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
 
     change_dir_outputs = [warning_box, main_panel, img_path_browser, path_recorder, load_switch, img_path, img_path_depth]
     img_path.submit(change_dir_textbox, inputs=[img_path, path_recorder, load_switch, img_path_browser, img_path_depth], outputs=change_dir_outputs, show_progress=show_progress_setting)
-    img_path_browser.change(change_dir_dropdown, inputs=[img_path_browser, path_recorder, load_switch, img_path_browser, img_path_depth], outputs=change_dir_outputs, show_progress=show_progress_setting)
+    img_path_browser.change(change_dir_saved, inputs=[img_path_browser, path_recorder, load_switch, img_path_browser, img_path_depth], outputs=change_dir_outputs, show_progress=show_progress_setting)
     to_dir_saved.change(change_to_dir_dropdown, inputs=[to_dir_saved, path_recorder, to_dir_load_switch, to_dir_saved, img_path_depth], outputs=[warning_box, to_dir_load_switch_panel, to_dir_saved, path_recorder, to_dir_load_switch, to_dir_path], show_progress=show_progress_setting)
 
     #delete
