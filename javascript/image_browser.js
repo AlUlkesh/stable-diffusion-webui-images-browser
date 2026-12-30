@@ -122,6 +122,17 @@ const image_browser_click_image = async function() {
     if (image_browser_debug) console.log("image_browser_click_image:end")
 }
 
+const image_browser_click_preview = async function() {
+    // A click on the left or right half of the big image makes Gradio show another one, select that one like a click on its thumbnail
+    await Promise.resolve()
+    const thumbnails = Array.from(this.querySelectorAll(".thumbnail-item"))
+    const index = thumbnails.findIndex(thumbnail => thumbnail.classList.contains("selected"))
+    const set_btn = gradioApp().getElementById(image_browser_current_tab() + "_image_browser_set_index")
+    if (index !== -1 && set_btn.getAttribute("img_index") != index) {
+        image_browser_click_image.call(thumbnails[index])
+    }
+}
+
 const image_browser_click_clear = function(event) {
     // Not for the click by image_browser_turnpage, that would refresh the page again and again
     if (event.isTrusted) {
@@ -534,6 +545,12 @@ function image_browser_start() {
                         })
                     }
                 })
+
+                const preview = gradioApp().getElementById(tab_base_tag + '_image_browser_gallery').querySelector(".preview")
+                if (preview) {
+                    preview.removeEventListener('click', image_browser_click_preview)
+                    preview.addEventListener('click', image_browser_click_preview)
+                }
 
                 // The close button is the last icon of the preview, there can be others (Download) before it. Its label depends on the language
                 const preview_icons = gradioApp().getElementById(tab_base_tag + '_image_browser_gallery').querySelectorAll(".preview svg")
