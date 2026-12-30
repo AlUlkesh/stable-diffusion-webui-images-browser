@@ -1,4 +1,4 @@
-from PIL import Image, ImageOps, UnidentifiedImageError, ImageDraw
+from PIL import Image, ImageOps, UnidentifiedImageError, ImageDraw, PngImagePlugin
 from datetime import datetime
 from io import StringIO, BytesIO
 from itertools import chain
@@ -1331,6 +1331,25 @@ def img_file_name_changed(img_file_name, favorites_btn, to_dir_btn):
 
     return ranking_current, ranking, "", favorites_btn, to_dir_btn
 
+def insert_png_info(geninfo, img_file_name, new_file_name):
+    # Replace only the parameters text, copy everything else as it is
+    pnginfo = PngImagePlugin.PngInfo()
+    pnginfo.add_text("parameters", geninfo)
+    with open(img_file_name, "rb") as f:
+        data = f.read()
+    with open(new_file_name, "wb") as f:
+        # Signature and IHDR
+        pos = 33
+        f.write(data[:pos])
+        for chunk in pnginfo.chunks:
+            PngImagePlugin.putchunk(f, chunk[0], chunk[1])
+        while pos < len(data):
+            end = pos + int.from_bytes(data[pos:pos + 4], "big") + 12
+            is_text = data[pos + 4:pos + 8] in [b"tEXt", b"zTXt", b"iTXt"]
+            if not (is_text and data[pos + 8:end].startswith(b"parameters\0")):
+                f.write(data[pos:end])
+            pos = end
+
 def update_exif(img_file_name, key, value):
     image = Image.open(img_file_name)
     geninfo, items = images.read_info_from_image(image)  
@@ -1351,27 +1370,29 @@ def update_exif(img_file_name, key, value):
         return None
     
     original_time = os.path.getmtime(img_file_name)
-    if image.format in ["JPEG", "WEBP"]:
-        # Only replace the comment, saving the image again would lose quality and the other exif data
-        temp_file_name = f"{img_file_name}.tmp"
-        try:
+    temp_file_name = f"{img_file_name}.tmp"
+    # Not using images.save_image here, its options are meant for new images: they can resize the image or write other files
+    try:
+        if image.format == "PNG":
+            insert_png_info(geninfo, img_file_name, temp_file_name)
+        elif image.format == "GIF":
+            image.save(temp_file_name, format=image.format, comment=geninfo)
+        else:
             exif = piexif.load(image.info["exif"]) if "exif" in image.info else {"Exif": {}}
             exif["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(geninfo, encoding="unicode")
-            piexif.insert(piexif.dump(exif), img_file_name, temp_file_name)
-            os.utime(temp_file_name, (original_time, original_time))
-            image.close()
-            os.replace(temp_file_name, img_file_name)
-        except Exception as e:
-            logger.error(f"Ranking could not be saved in {img_file_name}: {e}")
-            if os.path.exists(temp_file_name):
-                os.remove(temp_file_name)
-            return None
-        return geninfo
-
-    # Keep the other texts of the image, e.g. a ComfyUI workflow
-    existing_info = {k: v for k, v in items.items() if isinstance(v, str)}
-    images.save_image(image, os.path.dirname(img_file_name), "", extension=os.path.splitext(img_file_name)[1][1:], info=geninfo, existing_info=existing_info, forced_filename=os.path.splitext(os.path.basename(img_file_name))[0], save_to_dirs=False)
-    os.utime(img_file_name, (original_time, original_time))
+            if image.format == "AVIF":
+                image.save(temp_file_name, format=image.format, quality=opts.jpeg_quality, exif=piexif.dump(exif))
+            else:
+                # Only replace the comment, saving the image again would lose quality and the other exif data
+                piexif.insert(piexif.dump(exif), img_file_name, temp_file_name)
+        os.utime(temp_file_name, (original_time, original_time))
+        image.close()
+        os.replace(temp_file_name, img_file_name)
+    except Exception as e:
+        logger.error(f"Ranking could not be saved in {img_file_name}: {e}")
+        if os.path.exists(temp_file_name):
+            os.remove(temp_file_name)
+        return None
     return geninfo
 
 def update_ranking(img_file_name, ranking_current, ranking, img_file_info):
