@@ -678,6 +678,8 @@ def cache_exif(fileinfos):
                     except OSError as e:
                         if e.errno == 22:
                             logger.warning(f"Caught OSError with error code 22: {fi_info[0]}")
+                            # Not saved, scan it again next time
+                            continue
                         else:
                             raise
                 if allExif:
