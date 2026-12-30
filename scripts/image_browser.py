@@ -1246,8 +1246,8 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
     else:
         file_num = int(num) + int(
             (page_index - 1) * num_of_imgs_per_page)
-        if file_num >= len(filenames):
-            # Last image to the right is deleted, page refresh
+        if file_num >= len(filenames) or not os.path.exists(filenames[file_num]):
+            # Last image to the right is deleted or the image is not on the disk anymore, page refresh
             turn_page_switch += 1
             file = None
             tm =  None
