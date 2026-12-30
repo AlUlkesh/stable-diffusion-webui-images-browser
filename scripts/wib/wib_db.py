@@ -18,7 +18,8 @@ exif_cache_file = os.path.join(scripts.basedir(), "exif_data.json")
 ranking_file = os.path.join(scripts.basedir(), "ranking.json")
 archive = os.path.join(scripts.basedir(), "archive")
 source_db_file = os.path.join(scripts.basedir(), "wib.sqlite3")
-tmp_db_file = os.path.join(gettempdir(), "sd-images-browser.sqlite3")
+# One file per installation, the temp directory is shared
+tmp_db_file = os.path.join(gettempdir(), f"sd-images-browser-{hashlib.sha256(os.fsencode(source_db_file)).hexdigest()[:12]}.sqlite3")
 
 db_file = source_db_file
 if getattr(shared.cmd_opts, "image_browser_tmp_db", False):
