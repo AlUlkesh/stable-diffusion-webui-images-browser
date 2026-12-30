@@ -4,6 +4,7 @@ let image_browser_started = false
 let image_browser_console_log = ""
 let image_browser_debug = false
 let image_browser_img_show_in_progress = false
+let image_browser_img_show_repeated = null
 
 function image_browser_delay(ms){return new Promise(resolve => setTimeout(resolve, ms))}
 
@@ -566,6 +567,17 @@ async function image_browser_activate_controls() {
 
 function image_browser_img_show_progress_update(tab_base_tag) {
     if (image_browser_debug) console.log("image_browser_img_show_progress_update:start")
+    // Gradio ignores the click for a new image while the previous one is still loading. In that case repeat it, but only once
+    const set_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_set_index")
+    const img_index = set_btn.getAttribute("img_index")
+    const image_index = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_index textarea`).value
+    if (image_index !== img_index && image_browser_img_show_repeated !== img_index) {
+        image_browser_img_show_repeated = img_index
+        set_btn.click()
+        if (image_browser_debug) console.log("image_browser_img_show_progress_update:end")
+        return
+    }
+    image_browser_img_show_repeated = null
     image_browser_img_show_in_progress = false
     // Prevent delete button spam
     const del_img_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
@@ -618,26 +630,26 @@ function image_browser_active() {
     return ext_active && ext_active.style.display !== "none"
 }
 
-async function image_browser_delete_key(tab_base_tag) {
+async function image_browser_wait_for_img_show(tab_base_tag) {
+    // Returns true as soon as the server knows about the image that is open now, or false if the user has moved on to another one
     const deleteBtn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
+    const set_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_set_index")
+    const image_index = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_index textarea`)
+    const img_index = set_btn.getAttribute("img_index")
+    const still_open = () => image_browser_preview_open(tab_base_tag) && set_btn.getAttribute("img_index") === img_index
 
     // Wait for img_show to end and deleteBtn to be active again
     const startTime = Date.now()
     // 60 seconds in milliseconds
     const timeout = 60000
-    
-    await image_browser_delay(100)
-    while (image_browser_preview_open(tab_base_tag) && (image_browser_img_show_in_progress || deleteBtn.style.pointerEvents == "none")) {
-        if (Date.now() - startTime > timeout) {
-            throw new Error("image_browser_delete_key: 60 seconds have passed / " + image_browser_img_show_in_progress + " / " + deleteBtn.style.pointerEvents)
-        }
-        await image_browser_delay(200)
-    }
 
-    // Only delete an image the user can see
-    if (image_browser_preview_open(tab_base_tag)) {
-        deleteBtn.dispatchEvent(new Event("click"))
+    while (still_open() && (image_browser_img_show_in_progress || deleteBtn.style.pointerEvents == "none" || image_index.value !== img_index)) {
+        if (Date.now() - startTime > timeout) {
+            throw new Error("image_browser_wait_for_img_show: 60 seconds have passed / " + image_browser_img_show_in_progress + " / " + deleteBtn.style.pointerEvents + " / " + image_index.value)
+        }
+        await image_browser_delay(100)
     }
+    return still_open()
 }
 
 function image_browser_keydown() {
@@ -688,13 +700,16 @@ function image_browser_keydown() {
         if (event.code >= "Digit0" && event.code <= "Digit5" && modifiers_none) {
             const selectedValue = event.code.charAt(event.code.length - 1)
             const radioInputs = gradioApp().getElementById(tab_base_tag + "_control_image_browser_ranking").getElementsByTagName("input")
-            for (const input of radioInputs) {
-                if (input.value === selectedValue || (selectedValue === '0' && input === radioInputs[radioInputs.length - 1])) {
-                    input.checked = true
-                    input.dispatchEvent(new Event("change"))
-                    break
+            image_browser_wait_for_img_show(tab_base_tag).then((shown) => {
+                if (!shown) return
+                for (const input of radioInputs) {
+                    if (input.value === selectedValue || (selectedValue === '0' && input === radioInputs[radioInputs.length - 1])) {
+                        input.checked = true
+                        input.dispatchEvent(new Event("change"))
+                        break
+                    }
                 }
-            }
+            })
         }
 
         if (event.code == "KeyF" && modifiers_none) {
@@ -703,7 +718,9 @@ function image_browser_keydown() {
                 return
             }
             const favoriteBtn = gradioApp().getElementById(tab_base_tag + "_image_browser_favorites_btn")
-            favoriteBtn.dispatchEvent(new Event("click"))
+            image_browser_wait_for_img_show(tab_base_tag).then((shown) => {
+                if (shown) favoriteBtn.dispatchEvent(new Event("click"))
+            })
         }
 
         if (event.code == "KeyR" && modifiers_none) {
@@ -712,7 +729,10 @@ function image_browser_keydown() {
         }
 
         if (event.code == "Delete" && modifiers_none) {
-            image_browser_delete_key(tab_base_tag)
+            const deleteBtn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
+            image_browser_wait_for_img_show(tab_base_tag).then((shown) => {
+                if (shown) deleteBtn.dispatchEvent(new Event("click"))
+            })
         }
 
         if (event.code == "ArrowLeft" && modifiers_pressed) {
