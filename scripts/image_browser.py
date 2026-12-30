@@ -394,7 +394,11 @@ def reduplicative_file_move(src, dst):
                     if number.isdigit():
                         if int(number) > max_num:
                             max_num = int(number)
+        while is_taken(os.path.join(path, f"{name}({max_num + 1}){ext}")):
+            max_num += 1
         return f"{name}({max_num + 1}){ext}"
+    def is_taken(path):
+        return os.path.exists(path) or (src_txt_exists and os.path.exists(totxt(path)))
     os.makedirs(dst, exist_ok=True)
     name = os.path.basename(src)
     save_name = os.path.join(dst, name)
@@ -403,7 +407,7 @@ def reduplicative_file_move(src, dst):
         src_txt = totxt(src)
         if os.path.exists(src_txt):
             src_txt_exists = True
-    if not os.path.exists(save_name):
+    if not is_taken(save_name):
         if opts.image_browser_copy_image:
             shutil.copy2(src, dst)
             if opts.image_browser_txt_files and src_txt_exists:
