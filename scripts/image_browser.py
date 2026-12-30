@@ -1392,7 +1392,7 @@ def img_file_info_format_visibility(img_file_info_format):
 def img_file_info_do_format(img_file_info):
     img_file_info_formatted = []
     prompt, negative_prompt, key_value_pairs = wib_db.split_exif_data(img_file_info)
-    if key_value_pairs:
+    if key_value_pairs or prompt or negative_prompt:
         key_value_pairs.append(("Prompt", prompt))
         key_value_pairs.append(("Negative prompt", negative_prompt))
         # Sort the key_value_pairs by the order in img_file_info_order
