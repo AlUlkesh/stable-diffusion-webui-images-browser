@@ -1022,8 +1022,11 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
         if exif_cache:
             # Only the whole key ("Steps", not "Hires steps"). The last one, because the prompt comes first
             pattern = re.compile(r"(?:^|[,\n])\s*" + re.escape(sort_by + ":") + r"([^,\n]*)", flags=re.IGNORECASE)
+            # Values like ControlNet 0: "Module: canny, Model: ..." have keys of their own
+            quoted = re.compile(r':\s*"(?:\\.|[^"\\\n])*"')
             for fi_info in fileinfos:
-                matches = pattern.findall(exif_cache.get(fi_info[0], "0"))
+                exif = quoted.sub(lambda x: x.group().replace(",", " "), exif_cache.get(fi_info[0], "0"))
+                matches = pattern.findall(exif)
                 if matches:
                     sort_values[fi_info[0]] = matches[-1].strip()
                 else:
