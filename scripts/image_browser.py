@@ -1351,8 +1351,12 @@ def insert_png_info(geninfo, img_file_name, new_file_name):
             pos = end
 
 def update_exif(img_file_name, key, value):
-    image = Image.open(img_file_name)
-    geninfo, items = images.read_info_from_image(image)  
+    try:
+        image = Image.open(img_file_name)
+        geninfo, items = images.read_info_from_image(image)  
+    except Exception as e:
+        logger.error(f"Ranking could not be saved in {img_file_name}: {e}")
+        return None
     if geninfo is not None:
         # The value is always at the end, the same text elsewhere belongs to the prompt
         geninfo = re.sub(rf", {key}: (\d+(\.\d+)*|None)\s*$", "", geninfo)
