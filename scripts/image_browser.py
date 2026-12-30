@@ -1321,8 +1321,8 @@ def change_dir(change_dir_type, img_dir, path_recorder, load_switch, img_path_br
     if change_dir_type != "textbox" and (not img_dir or img_dir == none_select):
         return warning, True, gr.update(), path_recorder, load_switch, gr.update(), img_path_depth_org
 
-    if change_dir_type != "saved" and os.path.isdir(img_dir):
-        # Only saved directories always end with their depth, here " [n]" can be part of the name
+    if change_dir_type == "dropdown" or (change_dir_type == "textbox" and os.path.isdir(img_dir)):
+        # Saved directories always end with their depth, the other dropdowns never do. There " [n]" is part of the name
         img_dir, img_path_depth = os.path.realpath(img_dir), 0
     else:
         img_dir, img_path_depth = pure_path(img_dir)
