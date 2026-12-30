@@ -252,6 +252,9 @@ def split_exif_data(info):
         for key, value in matches:
             key = key.strip(" ,")
             value = value.strip()
+            if not key.replace(",", "").strip():
+                # E.g. ", :3"
+                continue
 
             if "prompt" in key.lower() or "prompt" in value.lower():
                 current_prompt = process_prompt(key, value, current_prompt)
