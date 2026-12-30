@@ -1354,12 +1354,9 @@ def update_exif(img_file_name, key, value):
     image = Image.open(img_file_name)
     geninfo, items = images.read_info_from_image(image)  
     if geninfo is not None:
-        if f"{key}: " in geninfo:
-            if value == "None":
-                geninfo = re.sub(f", {key}: \d+(\.\d+)*", "", geninfo)
-            else:
-                geninfo = re.sub(f"{key}: \d+(\.\d+)*", f"{key}: {value}", geninfo)
-        else:
+        # The value is always at the end, the same text elsewhere belongs to the prompt
+        geninfo = re.sub(rf", {key}: (\d+(\.\d+)*|None)\s*$", "", geninfo)
+        if value != "None":
             geninfo = f"{geninfo}, {key}: {value}"
     else:
         # Nothing to add the value to, leave the file alone
