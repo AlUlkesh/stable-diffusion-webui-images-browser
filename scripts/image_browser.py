@@ -97,7 +97,9 @@ current_depth = 0
 init = True
 copy_move = ["Move", "Copy"]
 copied_moved = ["Moved", "Copied"]
-np = "negative_prompt: "
+# Negative prompt in the text of the image (up to "Steps: ") and in the text created from the database (up to the last newline)
+np_image = re.compile(r"(?:^|\n)Negative prompt: (.*?)(?=\nSteps: |\Z)", flags=re.DOTALL)
+np_db = re.compile(r"\n, negative_prompt: (.*)(?=\n)", flags=re.DOTALL)
 openoutpaint = False
 controlnet = False
 js_dummy_return = None
@@ -1040,17 +1042,14 @@ def _process_exif_data(fileinfos, exif_keyword, negative_prompt_search, use_rege
                     for file_info in fileinfos:
                         file_name = file_info[0]
                         file_exif = exif_cache[file_name]
-                        file_exif_lc = file_exif.lower()
-                        start_index = file_exif_lc.find(np)
-                        end_index = file_exif.find("\n", start_index)
+                        match = np_image.search(file_exif) or np_db.search(file_exif)
                         if negative_prompt_search == "Only":
-                            start_index = start_index + len(np)
-                            sub_string = file_exif[start_index:end_index].strip()
+                            sub_string = match.group(1).strip() if match else ""
                             if exif_search(exif_keyword, sub_string, use_regex):
                                 result.append(file_info)
                         else:
-                            sub_string = file_exif[start_index:end_index].strip()
-                            file_exif = file_exif.replace(sub_string, "")
+                            if match:
+                                file_exif = file_exif[:match.start()] + file_exif[match.end():]
                             
                             if exif_search(exif_keyword, file_exif, use_regex):
                                 result.append(file_info)
