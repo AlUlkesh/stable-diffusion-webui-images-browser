@@ -1089,6 +1089,10 @@ def extract_video_frame(video_path, time, image_path):
     vidcap = cv2.VideoCapture(video_path)
     vidcap.set(cv2.CAP_PROP_POS_MSEC, time * 1000)  # time in seconds
     success, image = vidcap.read()
+    if not success:
+        # Shorter than that, use the first frame
+        vidcap = cv2.VideoCapture(video_path)
+        success, image = vidcap.read()
     if success:
         cv2.imwrite(image_path, image)
     return success
@@ -1265,7 +1269,7 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
             else:
                 cache_image_path, cache_video_path = hash_image_path(file)
                 video_checkbox_panel = True
-                hidden = cache_video_path
+                hidden = cache_video_path if os.path.exists(cache_video_path) else None
                 info = ""
 
     return file, tm, num, hidden, turn_page_switch, info, image_gallery, video_checkbox, gr.update(visible=video_checkbox_panel)
