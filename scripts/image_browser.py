@@ -1370,6 +1370,11 @@ def update_exif(img_file_name, key, value):
         logger.warning(f"Ranking is only saved in the database, the frames of {img_file_name} would get lost")
         return None
 
+    if image.format == "AVIF":
+        # piexif can't replace the comment here, and saving the image again would lose quality
+        logger.warning(f"Ranking is only saved in the database, {img_file_name} would lose quality")
+        return None
+
     if image.format == "PNG":
         # Exif data and the texts of NovelAI are read instead of the parameters text, the value would never be found there
         image.info["parameters"] = key
@@ -1389,11 +1394,8 @@ def update_exif(img_file_name, key, value):
         else:
             exif = piexif.load(image.info["exif"]) if "exif" in image.info else {"Exif": {}}
             exif["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(geninfo, encoding="unicode")
-            if image.format == "AVIF":
-                image.save(temp_file_name, format=image.format, quality=opts.jpeg_quality, exif=piexif.dump(exif))
-            else:
-                # Only replace the comment, saving the image again would lose quality and the other exif data
-                piexif.insert(piexif.dump(exif), img_file_name, temp_file_name)
+            # Only replace the comment, saving the image again would lose quality and the other exif data
+            piexif.insert(piexif.dump(exif), img_file_name, temp_file_name)
         os.utime(temp_file_name, (original_time, original_time))
         image.close()
         os.replace(temp_file_name, img_file_name)
