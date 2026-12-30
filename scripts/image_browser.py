@@ -1017,7 +1017,7 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
             # Only the whole key ("Steps", not "Hires steps"). The last one, because the prompt comes first
             pattern = re.compile(r"(?:^|[,\n])\s*" + re.escape(sort_by + ":") + r"([^,\n]*)", flags=re.IGNORECASE)
             for fi_info in fileinfos:
-                matches = pattern.findall(exif_cache[fi_info[0]])
+                matches = pattern.findall(exif_cache.get(fi_info[0], "0"))
                 if matches:
                     sort_values[fi_info[0]] = matches[-1].strip()
                 else:
@@ -1052,7 +1052,7 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
                     fileinfos = dict(sorted(fileinfos, key=lambda x: natural_keys(sort_values[x[0]])))
             filenames = [finfo for finfo in fileinfos]
         else:
-            filenames = [finfo for finfo in fileinfos]
+            filenames = [finfo[0] for finfo in fileinfos]
     return filenames
 
 def _process_exif_data(fileinfos, exif_keyword, negative_prompt_search, use_regex, ranking_filter, ranking_filter_min, ranking_filter_max, aes_filter_min, aes_filter_max):
