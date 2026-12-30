@@ -114,6 +114,7 @@ db_version = wib_db.check()
 
 favorite_tab_name = "Favorites"
 default_tab_options = ["txt2img", "img2img", "txt2img-grids", "img2img-grids", "Extras", favorite_tab_name, "Others", "All", "Maintenance"]
+special_tabs = [favorite_tab_name, "Others", "All", "Maintenance"]
 
 def check_image_browser_active_tabs():
     last_default_tab = wib_db.get_last_default_tab()
@@ -144,9 +145,19 @@ class ImageBrowserTab():
     seen_base_tags = set()
 
     def __init__(self, name: str):
-        self.name: str = os.path.basename(name) if os.path.isdir(name) else name
+        self.name: str = self.get_dir_tab_name(name) if name not in default_tab_options and os.path.isdir(name) else name
         self.path: str = os.path.realpath(path_maps.get(name, name))
         self.base_tag: str = f"image_browser_tab_{self.get_unique_base_tag(self.remove_invalid_html_tag_chars(self.name).lower())}"
+
+    def get_dir_tab_name(self, path: str) -> str:
+        dir_name = os.path.basename(os.path.normpath(path))
+        if not dir_name:
+            # Root of a disk
+            return path
+        if self.remove_invalid_html_tag_chars(dir_name).lower() in [tab.lower() for tab in special_tabs]:
+            # These tabs are recognized by their name and base tag
+            return f"{dir_name} ({path})"
+        return dir_name
 
     def remove_invalid_html_tag_chars(self, tag: str) -> str:
         # Removes any character that is not a letter, a digit, a hyphen, or an underscore
