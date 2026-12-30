@@ -428,6 +428,18 @@ def reduplicative_file_move(src, dst):
             shutil.move(src, os.path.join(dst, name))
             if opts.image_browser_txt_files and src_txt_exists:
                 shutil.move(src_txt, totxt(os.path.join(dst, name)))
+    return os.path.join(dst, name)
+
+def move_ranking(src, dst):
+    # Must not raise, the file has already been moved or copied
+    try:
+        # Same notation as in the gallery
+        dst = os.path.join(os.path.realpath(os.path.dirname(dst)), os.path.basename(dst))
+        wib_db.update_ranking(dst, wib_db.select_ranking(src))
+        if not os.path.exists(src):
+            wib_db.update_ranking(src, "None")
+    except Exception as e:
+        logger.warning(f"Failed to move or copy ranking: {e}")
 
 def list_files(path):
     return {os.path.normpath(os.path.join(root, file)) for root, _, files in os.walk(path) for file in files}
@@ -597,12 +609,14 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                 if image is not None:
                     image.close()
                 # Fallback to original method
-                reduplicative_file_move(file_name, dest_path)
+                dest_image_path = reduplicative_file_move(file_name, dest_path)
                 message = f"<div style='color:#999'>{copied_moved[opts.image_browser_copy_image]} to {dest_path}</div>"
                 if not opts.image_browser_copy_image:
                     filenames = []
                     turn_page_switch += 1
                     
+            move_ranking(file_name, dest_image_path)
+
         except Exception as e:
             logger.error(f"Error in save_image: {e}")
             message = "<div style='color:red'>Error occurred during save operation</div>"
