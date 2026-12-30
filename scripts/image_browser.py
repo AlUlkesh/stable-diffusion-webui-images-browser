@@ -429,6 +429,9 @@ def reduplicative_file_move(src, dst):
             if opts.image_browser_txt_files and src_txt_exists:
                 shutil.move(src_txt, totxt(os.path.join(dst, name)))
 
+def list_files(path):
+    return {os.path.normpath(os.path.join(root, file)) for root, _, files in os.walk(path) for file in files}
+
 def is_save_files_expects_tuple():
     result = True
     try:
@@ -494,8 +497,17 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                     # Temporarily change the output directory to our destination
                     original_outdir = shared.opts.outdir_save
                     shared.opts.outdir_save = dest_path
-                
+                    original_replace_action = None
+                    files_before = None
+                    
                     try:
+                        # Without a number in the filename, save_files could replace a file with the same name
+                        if not shared.opts.save_images_add_number:
+                            files_before = list_files(dest_path)
+                            if hasattr(shared.opts, "save_images_replace_action"):
+                                original_replace_action = shared.opts.save_images_replace_action
+                                shared.opts.save_images_replace_action = "Add number suffix"
+
                         # Call the existing save_files function
                         file_result, message_result = save_files(
                             json.dumps(js_data),
@@ -505,32 +517,45 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                         )
                         message = message_result
 
-                        # Handle .txt file copying/moving manually since save_files doesn't know about it
-                        if src_txt_exists and file_result and "value" in file_result and file_result["value"]:
-                            # Get the saved image filename from the result
+                        # Get the saved image filename from the result
+                        saved_image_path = None
+                        if file_result and "value" in file_result and file_result["value"]:
                             saved_files = file_result["value"] if isinstance(file_result["value"], list) else [file_result["value"]]
-                            if saved_files:
-                                # Find the image file (not zip)
-                                saved_image_path = None
-                                for saved_file in saved_files:
-                                    if isinstance(saved_file, str) and not saved_file.endswith(".zip"):
-                                        saved_image_path = saved_file
-                                        break
-                            
+                            # Find the image file (not zip)
+                            for saved_file in saved_files:
+                                if isinstance(saved_file, str) and not saved_file.endswith(".zip"):
+                                    saved_image_path = os.path.normpath(saved_file)
+                                    break
+
+                        if saved_image_path and files_before is not None:
+                            new_files = list_files(dest_path) - files_before
+                            if saved_image_path not in new_files:
+                                # A1111 returns the filename without the suffix it has added
+                                base, ext = os.path.splitext(saved_image_path)
+                                saved_image_path = next((f for f in new_files if f.startswith(f"{base}-") and f.endswith(ext)), None)
                                 if saved_image_path:
-                                    # Calculate destination txt file path
-                                    dest_txt = totxt(saved_image_path)
-                                    try:
-                                        if opts.image_browser_copy_image:
-                                            shutil.copy2(src_txt, dest_txt)
-                                        else:
-                                            shutil.move(src_txt, dest_txt)
-                                    except Exception as e:
-                                        logger.warning(f"Failed to handle txt file: {e}")
+                                    message = plaintext_to_html(f"Saved: {os.path.relpath(saved_image_path, dest_path)}")
+
+                        if not saved_image_path:
+                            raise FileNotFoundError("saved image not found")
+
+                        # Handle .txt file copying/moving manually since save_files doesn't know about it
+                        if src_txt_exists:
+                            # Calculate destination txt file path
+                            dest_txt = totxt(saved_image_path)
+                            try:
+                                if opts.image_browser_copy_image:
+                                    shutil.copy2(src_txt, dest_txt)
+                                else:
+                                    shutil.move(src_txt, dest_txt)
+                            except Exception as e:
+                                logger.warning(f"Failed to handle txt file: {e}")
                 
                     finally:
                         # Restore original output directory
                         shared.opts.outdir_save = original_outdir
+                        if original_replace_action is not None:
+                            shared.opts.save_images_replace_action = original_replace_action
                 
                 # Windows can't move or remove a file that is still open
                 image.close()
