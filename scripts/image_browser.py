@@ -634,6 +634,7 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
     if not refresh:
         if not delete_confirm:
             delete_num = min(visible_num - index_on_page, delete_num)
+        delete_num = min(len(filenames) - index_files, delete_num)
         new_file_list = filenames[:index_files] + filenames[index_files + delete_num:]
         new_image_page_list = image_page_list[:index_on_page] + image_page_list[index_on_page + delete_num:]
 
@@ -641,16 +642,23 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
             if os.path.exists(filenames[i]):
                 if opts.image_browser_delete_message:
                     print(f"Deleting file {filenames[i]}")
-                delete_recycle(filenames[i])
-                visible_num -= 1
-                if opts.image_browser_txt_files:
-                    txt_file = totxt(filenames[i])
-                    if os.path.exists(txt_file):
-                        delete_recycle(txt_file)
+                try:
+                    delete_recycle(filenames[i])
+                    if opts.image_browser_txt_files:
+                        txt_file = totxt(filenames[i])
+                        if os.path.exists(txt_file):
+                            delete_recycle(txt_file)
+                except OSError as e:
+                    print(f"Failed to delete file {filenames[i]}: {e}")
+                    # The file is still there, show it again
+                    refresh = True
             else:
                 print(f"File does not exist {filenames[i]}")
                 # If we reach this point (which we shouldn't), things are messed up, better force a page refresh
                 refresh = True
+
+        # Off-screen images don't count
+        visible_num = len(new_image_page_list)
 
     if refresh:
         turn_page_switch += 1
