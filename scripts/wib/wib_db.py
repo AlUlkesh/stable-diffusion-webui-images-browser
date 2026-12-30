@@ -285,7 +285,7 @@ def split_exif_data(info):
                     prompt = f"{prompt}\n{info_item}"
 
     if key_values != "":
-        pattern = r'(\w+(?:\s+\w+)*?):\s*((?:"[^"]*"|[^,])+)(?:,\s*|$)'
+        pattern = r'(\w+(?:\s+\w+)*?):\s*((?:"(?:\\.|[^\\"])*"|[^,])+)(?:,\s*|$)'
         matches = re.findall(pattern, key_values)
         result = {key.strip(): value.strip() for key, value in matches}
 
