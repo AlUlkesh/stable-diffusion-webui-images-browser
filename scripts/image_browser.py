@@ -344,7 +344,7 @@ def pure_path(path):
         return path, 0
     if not isinstance(path, str):
         return "", 0
-    match = re.search(r" \[(\d+)\]$", path)
+    match = re.search(r" \[(-?\d+)\]$", path)
     if match:
         path = path[:match.start()]
         depth = int(match.group(1))
