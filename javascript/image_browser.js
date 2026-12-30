@@ -122,6 +122,13 @@ const image_browser_click_image = async function() {
     if (image_browser_debug) console.log("image_browser_click_image:end")
 }
 
+const image_browser_click_clear = function(event) {
+    // Not for the click by image_browser_turnpage, that would refresh the page again and again
+    if (event.isTrusted) {
+        image_browser_renew_page(image_browser_current_tab())
+    }
+}
+
 async function image_browser_get_current_img(tab_base_tag, img_index, page_index, filenames, turn_page_switch, image_gallery) {
     if (image_browser_debug) console.log("image_browser_get_current_img:start")
     await image_browser_lock("image_browser_get_current_img")
@@ -528,10 +535,12 @@ function image_browser_start() {
                     }
                 })
 
-                const cls_btn = gradioApp().getElementById(tab_base_tag + '_image_browser_gallery').querySelector("svg")
-                if (cls_btn) {
-                    cls_btn.removeEventListener('click', () => image_browser_renew_page(tab_base_tag), false)
-                    cls_btn.addEventListener('click', () => image_browser_renew_page(tab_base_tag), false)
+                // The close button is the last icon of the preview, there can be others (Download) before it. Its label depends on the language
+                const preview_icons = gradioApp().getElementById(tab_base_tag + '_image_browser_gallery').querySelectorAll(".preview svg")
+                if (preview_icons.length > 0) {
+                    const cls_btn = preview_icons[preview_icons.length - 1].closest("button")
+                    cls_btn.removeEventListener('click', image_browser_click_clear)
+                    cls_btn.addEventListener('click', image_browser_click_clear)
                 }
             })
             const debug_level_option = gradioApp().getElementById("image_browser_debug_level_option").querySelector("textarea").value
