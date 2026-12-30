@@ -272,11 +272,17 @@ def split_exif_data(info):
         prompt = ""
         negative_prompt = ""
         key_values = ""
+        in_negative_prompt = False
         for info_item in info_list:
             if info_item.startswith(st):
                 key_values = info_item
+                in_negative_prompt = False
             elif info_item.startswith(np):
                 negative_prompt = info_item.replace(np, "")
+                in_negative_prompt = True
+            elif in_negative_prompt:
+                # multiline negative prompts
+                negative_prompt = f"{negative_prompt}\n{info_item}"
             else:
                 if prompt == "":
                     prompt = info_item
