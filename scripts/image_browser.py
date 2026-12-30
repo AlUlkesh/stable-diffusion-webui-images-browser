@@ -919,16 +919,16 @@ def check_ext(ext):
     return found
 
 def exif_search(needle, haystack, use_regex):
-    # Convert both haystack and needle to lowercase for case-insensitive search
-    haystack = haystack.lower()
-    needle = needle.lower()
-    
     if use_regex:
         # Set regex flags for dotall (dot matches newline) and ignore case
         flags = re.DOTALL | re.IGNORECASE
         pattern = re.compile(needle, flags)
         return pattern.search(haystack) is not None
     else:
+        # Convert both haystack and needle to lowercase for case-insensitive search
+        haystack = haystack.lower()
+        needle = needle.lower()
+
         # Function to parse and evaluate the logical expression
         def parse_expression(expression):
             # Split the expression by 'or' to handle OR logic first
