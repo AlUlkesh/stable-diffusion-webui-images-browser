@@ -1340,6 +1340,9 @@ def update_exif(img_file_name, key, value):
                 geninfo = re.sub(f"{key}: \d+(\.\d+)*", f"{key}: {value}", geninfo)
         else:
             geninfo = f"{geninfo}, {key}: {value}"
+    else:
+        # Nothing to add the value to, leave the file alone
+        return None
     
     original_time = os.path.getmtime(img_file_name)
     images.save_image(image, os.path.dirname(img_file_name), "", extension=os.path.splitext(img_file_name)[1][1:], info=geninfo, forced_filename=os.path.splitext(os.path.basename(img_file_name))[0], save_to_dirs=False)
@@ -1355,7 +1358,9 @@ def update_ranking(img_file_name, ranking_current, ranking, img_file_info):
     if saved_ranking != ranking:
         wib_db.update_ranking(img_file_name, ranking)
         if opts.image_browser_ranking_pnginfo:
-            img_file_info = update_exif(img_file_name, "Ranking", ranking)
+            geninfo = update_exif(img_file_name, "Ranking", ranking)
+            if geninfo is not None:
+                img_file_info = geninfo
     return ranking, None, img_file_info
 
 def show_video(video_checkbox, img_file_name):
