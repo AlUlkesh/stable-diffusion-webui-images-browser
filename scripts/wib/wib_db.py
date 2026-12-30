@@ -37,6 +37,7 @@ st = "Steps: "
 timeout = 60 # Timeout for locked database in seconds
 max_retries = 5  # Number of retries for locked database
 retry_delay = 1  # Initial delay between retries in seconds
+nocase = "COLLATE NOCASE" if os.name == "nt" else ""  # Windows ignores upper and lower case in paths
 
 @contextmanager
 def transaction(db = db_file):
@@ -668,22 +669,22 @@ def update_path_recorder_mult(cursor, update_from, update_to):
 def update_exif_data_mult(cursor, update_from, update_to):
     update_from = update_from + os.path.sep
     update_to = update_to + os.path.sep
-    cursor.execute('''
+    cursor.execute(f'''
     UPDATE exif_data
     SET file = ? || SUBSTR(file, LENGTH(?) + 1)
-    WHERE file like ? || '%'
-    ''', (update_to, update_from, update_from))
+    WHERE SUBSTR(file, 1, LENGTH(?)) = ? {nocase}
+    ''', (update_to, update_from, update_from, update_from))
 
     return
 
 def update_ranking_mult(cursor, update_from, update_to):
     update_from = update_from + os.path.sep
     update_to = update_to + os.path.sep
-    cursor.execute('''
+    cursor.execute(f'''
     UPDATE ranking
     SET file = ? || SUBSTR(file, LENGTH(?) + 1)
-    WHERE file like ? || '%'
-    ''', (update_to, update_from, update_from))
+    WHERE SUBSTR(file, 1, LENGTH(?)) = ? {nocase}
+    ''', (update_to, update_from, update_from, update_from))
 
     return
 
