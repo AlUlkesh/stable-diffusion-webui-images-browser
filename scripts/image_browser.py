@@ -1105,11 +1105,11 @@ def _process_exif_data(fileinfos, exif_keyword, negative_prompt_search, use_rege
             if ranking_filter == "Min-max":
                 try:
                     ranking_filter_min_num = int(ranking_filter_min)
-                except ValueError:
+                except (TypeError, ValueError):
                     ranking_filter_min_num = 0
                 try:
                     ranking_filter_max_num = int(ranking_filter_max)
-                except ValueError:
+                except (TypeError, ValueError):
                     ranking_filter_max_num = 0
                 if ranking_filter_min_num < 1:
                     ranking_filter_min_num = 1
