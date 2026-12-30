@@ -590,11 +590,10 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                             # Calculate destination txt file path
                             dest_txt = totxt(dest_image_path)
                             try:
-                                if opts.image_browser_copy_image:
-                                    shutil.copy2(src_txt, dest_txt)
-                                else:
-                                    shutil.move(src_txt, dest_txt)
+                                shutil.copy2(src_txt, dest_txt)
                             except Exception as e:
+                                # Without a complete copy the original must stay
+                                src_txt_exists = False
                                 logger.warning(f"Failed to handle txt file: {e}")
                 
                     finally:
@@ -610,7 +609,7 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
                 if not opts.image_browser_copy_image:
                     try:
                         os.remove(file_name)
-                        # txt file should already be moved above, but clean up if it wasn't
+                        # txt file has been copied above
                         if src_txt_exists and os.path.exists(src_txt):
                             os.remove(src_txt)
                     except Exception as e:
