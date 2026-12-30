@@ -23,6 +23,8 @@ import modules.extras
 import modules.images
 import modules.ui
 import os
+import piexif
+import piexif.helper
 import platform
 import random
 import re
@@ -1349,6 +1351,23 @@ def update_exif(img_file_name, key, value):
         return None
     
     original_time = os.path.getmtime(img_file_name)
+    if image.format in ["JPEG", "WEBP"]:
+        # Only replace the comment, saving the image again would lose quality and the other exif data
+        temp_file_name = f"{img_file_name}.tmp"
+        try:
+            exif = piexif.load(image.info["exif"]) if "exif" in image.info else {"Exif": {}}
+            exif["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(geninfo, encoding="unicode")
+            piexif.insert(piexif.dump(exif), img_file_name, temp_file_name)
+            os.utime(temp_file_name, (original_time, original_time))
+            image.close()
+            os.replace(temp_file_name, img_file_name)
+        except Exception as e:
+            logger.error(f"Ranking could not be saved in {img_file_name}: {e}")
+            if os.path.exists(temp_file_name):
+                os.remove(temp_file_name)
+            return None
+        return geninfo
+
     images.save_image(image, os.path.dirname(img_file_name), "", extension=os.path.splitext(img_file_name)[1][1:], info=geninfo, forced_filename=os.path.splitext(os.path.basename(img_file_name))[0], save_to_dirs=False)
     os.utime(img_file_name, (original_time, original_time))
     return geninfo
