@@ -1404,6 +1404,12 @@ def update_ranking(img_file_name, ranking_current, ranking, img_file_info):
             geninfo = update_exif(img_file_name, "Ranking", ranking)
             if geninfo is not None:
                 img_file_info = geninfo
+                if img_file_name in exif_cache:
+                    exif_cache[img_file_name] = geninfo
+                    with wib_db.transaction() as cursor:
+                        wib_db.update_exif_data(cursor, img_file_name, geninfo)
+                        # update_exif_data removes all previous entries of the file
+                        wib_db.update_exif_data_by_key(cursor, img_file_name, "aesthetic_score", aes_cache.get(img_file_name, "0"))
     return ranking, None, img_file_info
 
 def show_video(video_checkbox, img_file_name):
