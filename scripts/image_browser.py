@@ -823,6 +823,8 @@ def reapply_ranking(path_recorder, maint_wait):
                     # Is there a ranking only for the filename
                     if ranking_by_name is not None:
                         hash = wib_db.get_hash(file)
+                        if hash is None:
+                            continue
                         (alternate_file, alternate_ranking) = ranking_by_name
                         if alternate_ranking is not None and alternate_hash is not None:
                             (alternate_hash,) = alternate_hash

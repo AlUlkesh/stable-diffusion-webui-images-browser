@@ -363,14 +363,31 @@ def migrate_ranking(cursor):
 def get_hash(file):
     # Get filehash without exif info
     try:
-        image = Image.open(file)
+        with Image.open(file) as image:
+            hash = hashlib.sha512(image.tobytes()).hexdigest()
     except Exception as e:
-        print(e)
-
-    hash = hashlib.sha512(image.tobytes()).hexdigest()
-    image.close()
+        print(f"Image Browser: No hash for {file}: {e}")
+        hash = None
 
     return hash
+
+def update_filehash(cursor, file):
+    hash = get_hash(file)
+    if hash is not None:
+        cursor.execute('''
+        INSERT OR REPLACE
+        INTO filehash (file, hash)
+        VALUES (?, ?)
+        ''', (file, hash))
+    else:
+        # Keep an older hash. An empty one never matches, without any the ranking would match all files with the same name
+        cursor.execute('''
+        INSERT OR IGNORE
+        INTO filehash (file, hash)
+        VALUES (?, '')
+        ''', (file,))
+
+    return
 
 def migrate_filehash(cursor, version):
     if version <= "4":
@@ -382,12 +399,7 @@ def migrate_filehash(cursor, version):
     ''')
     for (file,) in cursor.fetchall():
         if os.path.exists(file):
-            hash = get_hash(file)
-            cursor.execute('''
-            INSERT OR REPLACE
-            INTO filehash (file, hash)
-            VALUES (?, ?)
-            ''', (file, hash))
+            update_filehash(cursor, file)
 
     return
 
@@ -619,12 +631,7 @@ def update_ranking(file, ranking):
             VALUES (?, ?, ?)
             ''', (file, name, ranking))
 
-            hash = get_hash(file)
-            cursor.execute('''
-            INSERT OR REPLACE
-            INTO filehash (file, hash)
-            VALUES (?, ?)
-            ''', (file, hash))
+            update_filehash(cursor, file)
 
     return
 
