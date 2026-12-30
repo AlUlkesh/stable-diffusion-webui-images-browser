@@ -137,15 +137,19 @@ async function image_browser_get_current_img(tab_base_tag, img_index, page_index
     ]
 }
 
+function image_browser_preview_open(tab_base_tag) {
+    return gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").querySelector(".preview") !== null
+}
+
 async function image_browser_refresh_current_page_preview() { 
     if (image_browser_debug) console.log("image_browser_refresh_current_page_preview:start")
     await image_browser_delay(200)
-    const preview_div = gradioApp().querySelector('.preview')
-    if (preview_div === null) {
+    const tab_base_tag = image_browser_current_tab()
+    if (!image_browser_preview_open(tab_base_tag)) {
+        image_browser_img_show_in_progress = false
         if (image_browser_debug) console.log("image_browser_refresh_current_page_preview:end")
         return
     }
-    const tab_base_tag = image_browser_current_tab()
     const gallery = gradioApp().querySelector(`#${tab_base_tag}_image_browser`)
     const set_btn = gallery.querySelector(".image_browser_set_index")
     const curr_idx = parseInt(set_btn.getAttribute("img_index"))
@@ -623,14 +627,17 @@ async function image_browser_delete_key(tab_base_tag) {
     const timeout = 60000
     
     await image_browser_delay(100)
-    while (image_browser_img_show_in_progress || deleteBtn.style.pointerEvents == "none") {
+    while (image_browser_preview_open(tab_base_tag) && (image_browser_img_show_in_progress || deleteBtn.style.pointerEvents == "none")) {
         if (Date.now() - startTime > timeout) {
             throw new Error("image_browser_delete_key: 60 seconds have passed / " + image_browser_img_show_in_progress + " / " + deleteBtn.style.pointerEvents)
         }
         await image_browser_delay(200)
     }
 
-    deleteBtn.dispatchEvent(new Event("click"))
+    // Only delete an image the user can see
+    if (image_browser_preview_open(tab_base_tag)) {
+        deleteBtn.dispatchEvent(new Event("click"))
+    }
 }
 
 function image_browser_keydown() {
@@ -713,7 +720,7 @@ function image_browser_keydown() {
             prevBtn.dispatchEvent(new Event("click"))
         }
 
-        if (event.code == "ArrowLeft" && modifiers_none) {
+        if (event.code == "ArrowLeft" && modifiers_none && image_browser_preview_open(tab_base_tag)) {
             image_browser_img_show_in_progress = true
             const tab_base_tag = image_browser_current_tab()
             const gallery = gradioApp().querySelector(`#${tab_base_tag}_image_browser`)
@@ -734,7 +741,7 @@ function image_browser_keydown() {
             nextBtn.dispatchEvent(new Event("click"))
         }
 
-        if (event.code == "ArrowRight" && modifiers_none) {
+        if (event.code == "ArrowRight" && modifiers_none && image_browser_preview_open(tab_base_tag)) {
             image_browser_img_show_in_progress = true
             const tab_base_tag = image_browser_current_tab()
             const gallery = gradioApp().querySelector(`#${tab_base_tag}_image_browser`)
