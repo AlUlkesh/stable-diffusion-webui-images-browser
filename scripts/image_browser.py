@@ -666,7 +666,7 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
     else:
         select_image = True
 
-    return new_file_list, 1, turn_page_switch, visible_num, new_image_page_list, select_image, json.dumps(new_image_page_list)
+    return new_file_list, 1, turn_page_switch, visible_num, get_gallery_thumbnails(new_image_page_list), select_image, json.dumps(new_image_page_list)
 
 def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) -> List[Tuple[str, os.stat_result, str, int]]:
     global current_depth
@@ -1212,6 +1212,14 @@ def get_thumbnail(image_video, image_list):
             thumbnail_list.append(image_path)
     return thumbnail_list
 
+def get_gallery_thumbnails(image_list):
+    if opts.image_browser_use_thumbnail:
+        thumbnail_list = get_thumbnail("image", image_list)
+    else:
+        thumbnail_list = image_list
+    thumbnail_list = get_thumbnail("video", thumbnail_list)
+    return thumbnail_list
+
 def set_tooltip_info(image_list):
     image_browser_img_info = {}
     with wib_db.transaction() as cursor:
@@ -1243,11 +1251,7 @@ def get_image_page(img_path, page_index, filenames, keyword, sort_by, sort_order
     else:
         image_browser_img_info = "[]"
 
-    if opts.image_browser_use_thumbnail:
-        thumbnail_list = get_thumbnail("image", image_list)
-    else:
-        thumbnail_list = image_list
-    thumbnail_list = get_thumbnail("video", thumbnail_list)
+    thumbnail_list = get_gallery_thumbnails(image_list)
 
     visible_num = num_of_imgs_per_page if  idx_frm + num_of_imgs_per_page < length else length % num_of_imgs_per_page 
     visible_num = num_of_imgs_per_page if visible_num == 0 else visible_num
