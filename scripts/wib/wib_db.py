@@ -864,7 +864,7 @@ def get_exif_dirs():
         FROM exif_data
         ''')
 
-    rows = cursor.fetchall()
+        rows = cursor.fetchall()
 
     dirs = {}
     for row in rows:
