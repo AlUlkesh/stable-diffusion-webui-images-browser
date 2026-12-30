@@ -668,7 +668,9 @@ function image_browser_keydown() {
         } else {
             target = event.composedPath()[0]
         }
-        if (!target || target.nodeName === "INPUT" || target.nodeName === "TEXTAREA") {
+        // The ranking radio buttons keep the focus after a click, but are not for typing
+        const ranking_radio = target && target.type === "radio" && target.closest('[id$="_control_image_browser_ranking"]')
+        if (!target || (target.nodeName === "INPUT" && !ranking_radio) || target.nodeName === "TEXTAREA") {
             if (image_browser_debug) console.log("image_browser_keydown:end")
             return
         }
@@ -694,6 +696,11 @@ function image_browser_keydown() {
         let modifiers_none = false
         if (!event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) {
             modifiers_none = true
+        }
+
+        // Don't let the browser change the ranking with the arrow keys
+        if (ranking_radio && (event.code == "ArrowLeft" || event.code == "ArrowRight") && (modifiers_none || modifiers_pressed)) {
+            event.preventDefault()
         }
 
         // Listens for keypresses 0-5 and updates the corresponding ranking (0 is the last option, None)
