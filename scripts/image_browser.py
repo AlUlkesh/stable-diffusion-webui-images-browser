@@ -687,7 +687,7 @@ def cache_exif(fileinfos):
                     wib_db.update_exif_data(cursor, fi_info[0], allExif)
                     new_exif = new_exif + 1
 
-                    m = re.search("(?:aesthetic_score:|Score:) (\d+.\d+)", allExif, flags=re.IGNORECASE)
+                    m = re.search(r"(?:aesthetic_score:|Score:) (\d+.\d+)", allExif, flags=re.IGNORECASE)
                     if m:
                         aes_value = m.group(1)
                     else:
@@ -703,7 +703,7 @@ def cache_exif(fileinfos):
                         wib_db.update_exif_data(cursor, fi_info[0], geninfo)
                         new_exif = new_exif + 1
 
-                        m = re.search("(?:aesthetic_score:|Score:) (\d+.\d+)", geninfo, flags=re.IGNORECASE)
+                        m = re.search(r"(?:aesthetic_score:|Score:) (\d+.\d+)", geninfo, flags=re.IGNORECASE)
                         if m:
                             aes_value = m.group(1)
                         else:
