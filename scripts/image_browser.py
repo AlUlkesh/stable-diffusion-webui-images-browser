@@ -1425,7 +1425,7 @@ def forge_classic_bind_buttons(buttons, send_image, send_generate_info):
 
         register_paste_params_button(ParamBinding(paste_button=button, tabname=tabname, source_text_component=source_text_component, source_image_component=send_image, source_tabname=source_tabname))
 
-def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
+def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab, image_browser: gr.Blocks):
     global init, exif_cache, aes_cache, openoutpaint, controlnet, js_dummy_return, show_progress_setting
     dir_name = None
     others_dir = False
@@ -1933,6 +1933,14 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
         outputs=[path_recorder, img_path_browser, to_dir_saved],
         show_progress=show_progress_setting
     )
+    if tab is tabs_list[0]:
+        # Already open when the page is loaded, so there is no select event
+        image_browser.load(
+            fn=tab_select, 
+            inputs=[],
+            outputs=[path_recorder, img_path_browser, to_dir_saved],
+            show_progress=show_progress_setting
+        )
     if standard_ui:
         open_folder_button.click(
             fn=lambda: open_folder(dir_name),
@@ -2036,7 +2044,7 @@ def on_ui_tabs():
                 for i, tab in enumerate(tabs_list):
                     with gr.Tab(tab.name, elem_id=f"{tab.base_tag}_image_browser_container") as current_gr_tab:
                         with gr.Blocks(analytics_enabled=False):
-                            create_tab(tab, current_gr_tab)
+                            create_tab(tab, current_gr_tab, image_browser)
             gr.Checkbox(value=opts.image_browser_preload, elem_id="image_browser_preload", visible=False)
             gr.Textbox(",".join( [tab.base_tag for tab in tabs_list] ), elem_id="image_browser_tab_base_tags_list", visible=False)
             gr.Checkbox(value=opts.image_browser_swipe, elem_id=f"image_browser_swipe", visible=False)
