@@ -314,6 +314,9 @@ def img_path_add_remove(img_dir, path_recorder, add_remove, img_path_depth):
         else:
             del path_recorder[img_dir]
             wib_db.delete_path_recorder(img_dir)
+    else:
+        # Not a saved directory, nothing to remove
+        return path_recorder, gr.update()
     path_recorder_formatted = [value.get("path_display") for key, value in path_recorder.items()]
     path_recorder_formatted = sorted(path_recorder_formatted, key=lambda x: natural_keys(x.lower()))
 
