@@ -620,8 +620,8 @@ def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth, 
     if curr_path == "":
         return image_list
     real_path = wib_db.add_sep(os.path.realpath(curr_path))
-    if any(parent.startswith(real_path) for parent in parents):
-        # Links to a parent directory would list the same files over and over
+    if real_path in parents:
+        # Links to a directory that is already being listed would repeat the same files over and over
         return image_list
     parents = parents + (real_path,)
     try:
