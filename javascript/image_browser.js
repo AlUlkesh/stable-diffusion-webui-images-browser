@@ -140,6 +140,13 @@ const image_browser_click_clear = function(event) {
     }
 }
 
+const image_browser_keydown_preview = function(event) {
+    // Gradio closes the image with Esc, so do the same as for the close button
+    if (event.code == "Escape") {
+        image_browser_renew_page(image_browser_current_tab())
+    }
+}
+
 async function image_browser_get_current_img(tab_base_tag, img_index, page_index, filenames, turn_page_switch, image_gallery) {
     if (image_browser_debug) console.log("image_browser_get_current_img:start")
     await image_browser_lock("image_browser_get_current_img")
@@ -550,6 +557,8 @@ function image_browser_start() {
                 if (preview) {
                     preview.removeEventListener('click', image_browser_click_preview)
                     preview.addEventListener('click', image_browser_click_preview)
+                    preview.removeEventListener('keydown', image_browser_keydown_preview)
+                    preview.addEventListener('keydown', image_browser_keydown_preview)
                 }
 
                 // The close button is the last icon of the preview, there can be others (Download) before it. Its label depends on the language
