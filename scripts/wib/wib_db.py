@@ -682,7 +682,14 @@ def update_exif_data_mult(cursor, update_from, update_to):
 def update_ranking_mult(cursor, update_from, update_to):
     update_from = update_from + os.path.sep
     update_to = update_to + os.path.sep
-    # Files already ranked in the new directory keep their ranking
+    # Files already ranked in the new directory keep their ranking and hash
+    cursor.execute(f'''
+    UPDATE OR REPLACE filehash
+    SET file = ? || SUBSTR(file, LENGTH(?) + 1)
+    WHERE SUBSTR(file, 1, LENGTH(?)) = ? {nocase}
+      AND ? || SUBSTR(file, LENGTH(?) + 1) NOT IN (SELECT file FROM ranking)
+    ''', (update_to, update_from, update_from, update_from, update_to, update_from))
+
     cursor.execute(f'''
     UPDATE OR IGNORE ranking
     SET file = ? || SUBSTR(file, LENGTH(?) + 1)
