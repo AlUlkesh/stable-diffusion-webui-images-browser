@@ -158,6 +158,8 @@ function image_browser_renew_closed_page() {
     // An image opened before the refresh is done would be closed by image_browser_turnpage, so wait for it
     const tab_base_tag = image_browser_current_tab()
     gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").style.pointerEvents = "none"
+    // In case the refresh fails, e.g. no connection
+    setTimeout(() => gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").style.pointerEvents = "auto", 10000)
     image_browser_renew_page(tab_base_tag)
 }
 
@@ -662,6 +664,10 @@ function image_browser_img_show_progress_update(tab_base_tag) {
     }
     image_browser_img_show_repeated = null
     image_browser_img_show_in_progress = false
+    if (!image_browser_preview_open(tab_base_tag)) {
+        // Closed while it was loading. In Gradio 4 this answer can arrive together with the one of the page refresh and undo it
+        image_browser_renew_page(tab_base_tag)
+    }
     // After a server error "File Name" is still the previous image
     const file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_file_name textarea`).value
     const image_page_list = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_page_list textarea`).value
