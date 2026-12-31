@@ -114,6 +114,7 @@ db_version = wib_db.check()
 
 favorite_tab_name = "Favorites"
 default_tab_options = ["txt2img", "img2img", "txt2img-grids", "img2img-grids", "Extras", favorite_tab_name, "Others", "All", "Maintenance"]
+special_tabs = [favorite_tab_name, "Others", "All", "Maintenance"]
 
 def check_image_browser_active_tabs():
     last_default_tab = wib_db.get_last_default_tab()
@@ -144,9 +145,19 @@ class ImageBrowserTab():
     seen_base_tags = set()
 
     def __init__(self, name: str):
-        self.name: str = os.path.basename(name) if os.path.isdir(name) else name
+        self.name: str = self.get_dir_tab_name(name) if name not in default_tab_options and os.path.isdir(name) else name
         self.path: str = os.path.realpath(path_maps.get(name, name))
         self.base_tag: str = f"image_browser_tab_{self.get_unique_base_tag(self.remove_invalid_html_tag_chars(self.name).lower())}"
+
+    def get_dir_tab_name(self, path: str) -> str:
+        dir_name = os.path.basename(os.path.normpath(path))
+        if not dir_name:
+            # Root of a disk
+            return path
+        if self.remove_invalid_html_tag_chars(dir_name).lower() in [tab.lower() for tab in special_tabs]:
+            # These tabs are recognized by their name and base tag
+            return f"{dir_name} ({path})"
+        return dir_name
 
     def remove_invalid_html_tag_chars(self, tag: str) -> str:
         # Removes any character that is not a letter, a digit, a hyphen, or an underscore
@@ -307,13 +318,16 @@ def img_path_add_remove(img_dir, path_recorder, add_remove, img_path_depth):
     if add_remove == "add" or (add_remove == "remove" and img_dir in path_recorder):
         if add_remove == "add":
             path_recorder[img_dir] = {
-                "depth": int(img_path_depth),
-                "path_display": f"{img_dir} [{int(img_path_depth)}]"
+                "depth": int(img_path_depth or 0),
+                "path_display": f"{img_dir} [{int(img_path_depth or 0)}]"
             }
             wib_db.update_path_recorder(img_dir, path_recorder[img_dir]["depth"], path_recorder[img_dir]["path_display"])
         else:
             del path_recorder[img_dir]
             wib_db.delete_path_recorder(img_dir)
+    else:
+        # Not a saved directory, nothing to remove
+        return path_recorder, gr.update()
     path_recorder_formatted = [value.get("path_display") for key, value in path_recorder.items()]
     path_recorder_formatted = sorted(path_recorder_formatted, key=lambda x: natural_keys(x.lower()))
 
@@ -344,7 +358,7 @@ def pure_path(path):
         return path, 0
     if not isinstance(path, str):
         return "", 0
-    match = re.search(r" \[(\d+)\]$", path)
+    match = re.search(r" \[(-?\d+)\]$", path)
     if match:
         path = path[:match.start()]
         depth = int(match.group(1))
@@ -365,7 +379,7 @@ def totxt(file):
 
 def tab_select():
     path_recorder, path_recorder_formatted, path_recorder_unformatted = read_path_recorder()
-    return path_recorder, gr.update(choices=path_recorder_unformatted)
+    return path_recorder, gr.update(choices=path_recorder_formatted), gr.update(choices=path_recorder_unformatted)
 
 def js_logs_output(js_log):
     logger.debug(f"js_log: {js_log}")
@@ -1161,7 +1175,10 @@ def get_image_page(img_path, page_index, filenames, keyword, sort_by, sort_order
     if not img_path:
         return [], page_index, [],  "", "",  "", 0, "", None, "", "[]", False, gr.update(visible=False)
         
-    img_path, _ = pure_path(img_path)
+    img_path = os.path.realpath(img_path)
+    # Emptied number fields are None
+    page_index = page_index or 1
+    img_path_depth = img_path_depth or 0
     filenames = get_all_images(img_path, sort_by, sort_order, keyword, tab_base_tag_box, img_path_depth, ranking_filter, ranking_filter_min, ranking_filter_max, aes_filter_min, aes_filter_max, exif_keyword, negative_prompt_search, use_regex)
     page_index = int(page_index)
     length = len(filenames)
@@ -1226,9 +1243,10 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
         # Version for Gradio 4.0 - 4.15
         image_gallery = [image_gallery_element.image.path for image_gallery_element in image_gallery.root]
 
-    if len(filenames) == 0:
+    if len(filenames) == 0 or page_index is None:
         # This should only happen if webui was stopped and started again and the user clicks on one of the still displayed images.
         # The state with the filenames will be empty then. In that case we return None to prevent further errors and force a page refresh.
+        # Same if the page index was emptied, we don't know which page is displayed then.
         turn_page_switch += 1
         file = None
         tm =  None
@@ -1282,6 +1300,14 @@ def change_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, i
     warning, main_panel, img_path_browser, path_recorder, load_switch, img_path, img_path_depth = change_dir("dropdown", img_dir, path_recorder, load_switch, img_path_browser, img_path_depth)
     return gr.update(value=warning, visible=bool(warning)), gr.update(visible=main_panel), img_path_browser, path_recorder, load_switch, img_path, img_path_depth
 
+def change_dir_saved(img_dir, path_recorder, load_switch, img_path_browser, img_path_depth):
+    warning, main_panel, img_path_browser, path_recorder, load_switch, img_path, img_path_depth = change_dir("saved", img_dir, path_recorder, load_switch, img_path_browser, img_path_depth)
+    return gr.update(value=warning, visible=bool(warning)), gr.update(visible=main_panel), img_path_browser, path_recorder, load_switch, img_path, img_path_depth
+
+def change_to_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, img_path_depth):
+    # The destination has no depth, leave the one of the displayed directory alone
+    return change_dir_dropdown(img_dir, path_recorder, load_switch, img_path_browser, img_path_depth)[:-1]
+
 def change_dir(change_dir_type, img_dir, path_recorder, load_switch, img_path_browser, img_path_depth):
     warning = ""
     img_path_depth_org = img_path_depth
@@ -1292,10 +1318,14 @@ def change_dir(change_dir_type, img_dir, path_recorder, load_switch, img_path_br
         return warning_style(warning), False, img_path_browser, path_recorder, load_switch, img_dir, img_path_depth_org
 
     # Selected with dropdown, but nothing actually selected
-    if change_dir_type == "dropdown" and (not img_dir or img_dir == none_select):
+    if change_dir_type != "textbox" and (not img_dir or img_dir == none_select):
         return warning, True, gr.update(), path_recorder, load_switch, gr.update(), img_path_depth_org
 
-    img_dir, img_path_depth = pure_path(img_dir)
+    if change_dir_type == "dropdown" or (change_dir_type == "textbox" and os.path.isdir(img_dir)):
+        # Saved directories always end with their depth, the other dropdowns never do. There " [n]" is part of the name
+        img_dir, img_path_depth = os.path.realpath(img_dir), 0
+    else:
+        img_dir, img_path_depth = pure_path(img_dir)
     try:
         if os.path.exists(img_dir):
             try:
@@ -1395,7 +1425,7 @@ def forge_classic_bind_buttons(buttons, send_image, send_generate_info):
 
         register_paste_params_button(ParamBinding(paste_button=button, tabname=tabname, source_text_component=source_text_component, source_image_component=send_image, source_tabname=source_tabname))
 
-def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
+def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab, image_browser: gr.Blocks):
     global init, exif_cache, aes_cache, openoutpaint, controlnet, js_dummy_return, show_progress_setting
     dir_name = None
     others_dir = False
@@ -1431,7 +1461,11 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
     if standard_ui:
         dir_name = str(Path(dir_name))
         if not os.path.exists(dir_name) and tab.name != "All":
-            os.makedirs(dir_name)
+            try:
+                os.makedirs(dir_name)
+            except OSError as e:
+                # E.g. a disk that is not connected, the other tabs still work
+                logger.error(f"Directory of tab {tab.name} could not be created: {e}")
 
     with gr.Row():                 
         path_recorder = gr.State(path_recorder)
@@ -1718,8 +1752,8 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
 
     change_dir_outputs = [warning_box, main_panel, img_path_browser, path_recorder, load_switch, img_path, img_path_depth]
     img_path.submit(change_dir_textbox, inputs=[img_path, path_recorder, load_switch, img_path_browser, img_path_depth], outputs=change_dir_outputs, show_progress=show_progress_setting)
-    img_path_browser.change(change_dir_dropdown, inputs=[img_path_browser, path_recorder, load_switch, img_path_browser, img_path_depth], outputs=change_dir_outputs, show_progress=show_progress_setting)
-    to_dir_saved.change(change_dir_dropdown, inputs=[to_dir_saved, path_recorder, to_dir_load_switch, to_dir_saved, img_path_depth], outputs=[warning_box, to_dir_load_switch_panel, to_dir_saved, path_recorder, to_dir_load_switch, to_dir_path, img_path_depth], show_progress=show_progress_setting)
+    img_path_browser.change(change_dir_saved, inputs=[img_path_browser, path_recorder, load_switch, img_path_browser, img_path_depth], outputs=change_dir_outputs, show_progress=show_progress_setting)
+    to_dir_saved.change(change_to_dir_dropdown, inputs=[to_dir_saved, path_recorder, to_dir_load_switch, to_dir_saved, img_path_depth], outputs=[warning_box, to_dir_load_switch_panel, to_dir_saved, path_recorder, to_dir_load_switch, to_dir_path], show_progress=show_progress_setting)
 
     #delete
     delete.click(
@@ -1738,8 +1772,8 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
     to_dir_btn.click(save_image, inputs=[img_file_name, filenames, page_index, turn_page_switch, to_dir_path], outputs=[collected_warning, filenames, page_index, turn_page_switch], show_progress=show_progress_setting)
     #turn page
     first_page.click(lambda s:(1, s + 1) , inputs=[turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
-    next_page.click(lambda p, s: (p + 1, s + 1), inputs=[page_index, turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
-    prev_page.click(lambda p, s: (p - 1, s + 1), inputs=[page_index, turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
+    next_page.click(lambda p, s: ((p or 0) + 1, s + 1), inputs=[page_index, turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
+    prev_page.click(lambda p, s: ((p or 1) - 1, s + 1), inputs=[page_index, turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
     end_page.click(lambda s: (-1, s + 1), inputs=[turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
     load_switch.change(lambda s:(1, s + 1), inputs=[turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
     filename_keyword_search.submit(lambda s:(1, s + 1), inputs=[turn_page_switch], outputs=[page_index, turn_page_switch], show_progress=show_progress_setting)
@@ -1799,11 +1833,21 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
         inputs=[img_path, path_recorder, img_path_add, img_path_depth], 
         outputs=[path_recorder, img_path_browser],
         show_progress=show_progress_setting
+    ).then(
+        fn=tab_select,
+        inputs=[],
+        outputs=[path_recorder, img_path_browser, to_dir_saved],
+        show_progress=show_progress_setting
     )
     img_path_remove_button.click(
         fn=img_path_add_remove, 
         inputs=[img_path, path_recorder, img_path_remove, img_path_depth],
         outputs=[path_recorder, img_path_browser],
+        show_progress=show_progress_setting
+    ).then(
+        fn=tab_select,
+        inputs=[],
+        outputs=[path_recorder, img_path_browser, to_dir_saved],
         show_progress=show_progress_setting
     )
     maint_exif_rebuild.click(
@@ -1883,13 +1927,21 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
         except:
             pass
     
-    if standard_ui:
-        current_gr_tab.select(
+    current_gr_tab.select(
+        fn=tab_select, 
+        inputs=[],
+        outputs=[path_recorder, img_path_browser, to_dir_saved],
+        show_progress=show_progress_setting
+    )
+    if tab is tabs_list[0]:
+        # Already open when the page is loaded, so there is no select event
+        image_browser.load(
             fn=tab_select, 
             inputs=[],
-            outputs=[path_recorder, to_dir_saved],
+            outputs=[path_recorder, img_path_browser, to_dir_saved],
             show_progress=show_progress_setting
         )
+    if standard_ui:
         open_folder_button.click(
             fn=lambda: open_folder(dir_name),
             inputs=[],
@@ -1992,7 +2044,7 @@ def on_ui_tabs():
                 for i, tab in enumerate(tabs_list):
                     with gr.Tab(tab.name, elem_id=f"{tab.base_tag}_image_browser_container") as current_gr_tab:
                         with gr.Blocks(analytics_enabled=False):
-                            create_tab(tab, current_gr_tab)
+                            create_tab(tab, current_gr_tab, image_browser)
             gr.Checkbox(value=opts.image_browser_preload, elem_id="image_browser_preload", visible=False)
             gr.Textbox(",".join( [tab.base_tag for tab in tabs_list] ), elem_id="image_browser_tab_base_tags_list", visible=False)
             gr.Checkbox(value=opts.image_browser_swipe, elem_id=f"image_browser_swipe", visible=False)

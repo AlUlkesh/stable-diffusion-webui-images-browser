@@ -425,16 +425,18 @@ function image_browser_init() {
             image_browser_class_add(tab_base_tag)
         })
         
-        const tab_btns = gradioApp().getElementById("image_browser_tabs_container").querySelector("div").querySelectorAll("button")
-        tab_btns.forEach(function(btn, i) {
-            const tab_base_tag = image_browser_tab_base_tags_list[i]
-            btn.setAttribute("tab_base_tag", tab_base_tag)
-            btn.removeEventListener('click', () => btnClickHandler(tab_base_tag, btn))
-            btn.addEventListener('click', () => btnClickHandler(tab_base_tag, btn))
-        })
+        const tab_nav = gradioApp().getElementById("image_browser_tabs_container").querySelector("div")
+        // Gradio recreates the buttons when another tab is selected, so listen on their parent and before (capture) Gradio handles the click
+        tab_nav.addEventListener('click', function(event) {
+            const btn = event.target.closest("button")
+            const i = Array.from(tab_nav.querySelectorAll("button")).indexOf(btn)
+            if (i !== -1) {
+                btnClickHandler(image_browser_tab_base_tags_list[i], btn)
+            }
+        }, true)
         //preload
         if (gradioApp().getElementById("image_browser_preload").querySelector("input").checked) {
-            setTimeout(function(){tab_btns[0].click()}, 100)
+            setTimeout(function(){tab_nav.querySelector("button").click()}, 100)
        }
     }
     image_browser_keydown()
