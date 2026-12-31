@@ -353,6 +353,17 @@ async function image_browser_controlnet_send(toTabNum, tab_base_tag, image_index
         }
         inputImage = gradioApp().getElementById(current_tab + "_controlnet_ControlNet-" + controlnetNum.toString() + "_input_image")
     }
+    // In img2img ControlNet hides and ignores its own image unless this is checked. Checking it also clears the image, so wait for that
+    const own_image = inputImage && gradioApp().getElementById(inputImage.id.replace("_input_image", "_controlnet_same_img2img_checkbox"))?.querySelector("input[type='checkbox']")
+    if (own_image && !own_image.checked) {
+        own_image.click()
+        const startTime = Date.now()
+        // The image stays hidden if e.g. the batch tab of ControlNet is open, so don't wait forever
+        while (inputImage.offsetParent === null && Date.now() - startTime < 10000) {
+            await image_browser_delay(200)
+        }
+    }
+
     try {
         // In Forge Neo the image is a canvas without this div
         inputContainer = inputImage.querySelector('div[data-testid="image"]') || inputImage
