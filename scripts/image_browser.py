@@ -2007,7 +2007,9 @@ def run_pnginfo(image, image_path, image_file_name):
     if image is None or os.path.splitext(image_file_name)[1].lower() not in image_ext_list:
         return "", "", "", "", ""
     try:
-        geninfo, items = images.read_info_from_image(image)
+        # Gradio has already rotated the image according to its orientation, and that makes the exif comment unreadable
+        with Image.open(image_file_name) as original_image:
+            geninfo, items = images.read_info_from_image(original_image)
         info = pnginfo2html(geninfo, items)
     except Exception as e:
         # E.g. a damaged EXIF block
