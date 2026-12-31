@@ -161,6 +161,15 @@ const image_browser_keydown_preview = function(event) {
     }
 }
 
+const image_browser_click_ranking = function(event) {
+    // After a mouse click the ranking button keeps the focus, and then the browser changes the ranking with the arrow keys (up, down). So go back to the image.
+    // Not if the ranking was chosen with the keyboard, that is a click with detail 0
+    if (event.detail > 0) {
+        const gallery = this.closest('[id$="_image_browser"]').querySelector(".image_browser_gallery")
+        setTimeout(() => gallery.querySelector(".preview .thumbnail-item.selected")?.focus({ preventScroll: true }), 0)
+    }
+}
+
 async function image_browser_get_current_img(tab_base_tag, img_index, page_index, filenames, turn_page_switch, image_gallery) {
     if (image_browser_debug) console.log("image_browser_get_current_img:start")
     await image_browser_lock("image_browser_get_current_img")
@@ -573,6 +582,10 @@ function image_browser_start() {
                         })
                     }
                 })
+
+                const ranking = gradioApp().getElementById(tab_base_tag + "_control_image_browser_ranking")
+                ranking.removeEventListener('click', image_browser_click_ranking)
+                ranking.addEventListener('click', image_browser_click_ranking)
 
                 const preview = gradioApp().getElementById(tab_base_tag + '_image_browser_gallery').querySelector(".preview")
                 if (preview) {
