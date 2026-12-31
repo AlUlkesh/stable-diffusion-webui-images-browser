@@ -97,7 +97,9 @@ current_depth = 0
 init = True
 copy_move = ["Move", "Copy"]
 copied_moved = ["Moved", "Copied"]
-np = "negative_prompt: "
+# Negative prompt in the text of the image (up to "Steps: ") and in the text created from the database (up to the last newline)
+np_image = re.compile(r"(?:^|\n)Negative prompt: (.*?)(?=\nSteps: |\Z)", flags=re.DOTALL)
+np_db = re.compile(r"\n, negative_prompt: (.*)(?=\n)", flags=re.DOTALL)
 openoutpaint = False
 controlnet = False
 js_dummy_return = None
@@ -227,6 +229,11 @@ def setup_debug():
     except AttributeError:
         common_logger = False
         logger = logging.getLogger(__name__)
+    for handler in list(logger.handlers):
+        # After "Reload UI" the logger still has the handlers from before. Leave those of the webui alone
+        if not common_logger or os.path.basename(getattr(handler, "baseFilename", "")) == os.path.basename(log_file):
+            logger.removeHandler(handler)
+            handler.close()
     logger.disabled = False
     logger_mode = logging.ERROR
     level_value = 0
@@ -362,6 +369,16 @@ def totxt(file):
     file_txt = base + ".txt"
 
     return file_txt
+
+def read_txt(file_txt):
+    try:
+        # The webui always writes .txt files as UTF-8
+        with open(file_txt, encoding="utf-8-sig") as f:
+            return f.read()
+    except UnicodeDecodeError:
+        # Written by another program in the encoding of the system
+        with open(file_txt, errors="replace") as f:
+            return f.read()
 
 def tab_select():
     path_recorder, path_recorder_formatted, path_recorder_unformatted = read_path_recorder()
@@ -602,12 +619,30 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
 
     return new_file_list, 1, turn_page_switch, visible_num, new_image_page_list, select_image, json.dumps(new_image_page_list)
 
-def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) -> List[Tuple[str, os.stat_result, str, int]]:
+def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth, parents=()) -> List[Tuple[str, os.stat_result, str, int]]:
     global current_depth
     logger.debug(f"curr_path: {curr_path}")
     if curr_path == "":
         return image_list
-    f_list = [(os.path.join(curr_path, entry.name), entry.stat()) for entry in os.scandir(curr_path)]
+    real_path = wib_db.add_sep(os.path.realpath(curr_path))
+    if real_path in parents:
+        # Links to a directory that is already being listed would repeat the same files over and over
+        return image_list
+    parents = parents + (real_path,)
+    try:
+        entries = list(os.scandir(curr_path))
+    except OSError as e:
+        if current_depth == 0 and tab_base_tag_box not in ("", "image_browser_tab_all"):
+            # The displayed directory itself, don't show it as empty
+            raise
+        logger.warning(f"Directory skipped: {e}")
+        return image_list
+    f_list = []
+    for entry in entries:
+        try:
+            f_list.append((os.path.join(curr_path, entry.name), entry.stat()))
+        except OSError as e:
+            logger.warning(f"File skipped: {e}")
     for f_info in f_list:
         fname, fstat = f_info
         if os.path.splitext(fname)[1].lower() in image_ext_list or os.path.splitext(fname)[1].lower() in video_ext_list:
@@ -615,7 +650,7 @@ def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) 
         elif stat.S_ISDIR(fstat.st_mode):
             if (opts.image_browser_with_subdirs and tab_base_tag_box != "image_browser_tab_others") or (tab_base_tag_box == "image_browser_tab_all") or (tab_base_tag_box == "image_browser_tab_others" and img_path_depth != 0 and (current_depth < img_path_depth or img_path_depth < 0)):
                 current_depth = current_depth + 1
-                image_list = traverse_all_files(fname, image_list, tab_base_tag_box, img_path_depth)
+                image_list = traverse_all_files(fname, image_list, tab_base_tag_box, img_path_depth, parents)
                 current_depth = current_depth - 1
     return image_list
 
@@ -635,6 +670,7 @@ def cache_exif(fileinfos):
         for fi_info in fileinfos:
             found_exif = False
             found_aes = False
+            scan_again = False
             if fi_info[0] in exif_cache:
                 found_exif = True
             if fi_info[0] in aes_cache:
@@ -661,21 +697,30 @@ def cache_exif(fileinfos):
                         logger.warning(f"DecompressionBombError: {e}: {fi_info[0]}")
                     except PermissionError as e:
                         allExif = False
+                        scan_again = True
                         logger.warning(f"PermissionError: {e}: {fi_info[0]}")
                     except FileNotFoundError as e:
                         allExif = False
+                        scan_again = True
                         logger.warning(f"FileNotFoundError: {e}: {fi_info[0]}")
                     except OSError as e:
+                        allExif = False
+                        # Errors without errno are from PIL, the image itself is damaged
+                        scan_again = e.errno is not None
                         if e.errno == 22:
                             logger.warning(f"Caught OSError with error code 22: {fi_info[0]}")
                         else:
-                            raise
+                            logger.warning(f"OSError: {e}: {fi_info[0]}")
+                    except Exception as e:
+                        # E.g. a damaged EXIF block, one image must not stop the scan
+                        allExif = False
+                        logger.warning(f"{type(e).__name__}: {e}: {fi_info[0]}")
                 if allExif:
                     exif_cache[fi_info[0]] = allExif
                     wib_db.update_exif_data(cursor, fi_info[0], allExif)
                     new_exif = new_exif + 1
 
-                    m = re.search("(?:aesthetic_score:|Score:) (\d+.\d+)", allExif, flags=re.IGNORECASE)
+                    m = re.search(r"(?:aesthetic_score:|Score:) (\d+.\d+)", allExif, flags=re.IGNORECASE)
                     if m:
                         aes_value = m.group(1)
                     else:
@@ -686,15 +731,12 @@ def cache_exif(fileinfos):
                 else:
                     try:
                         filename = os.path.splitext(fi_info[0])[0] + ".txt"
-                        geninfo = ""
-                        with open(filename) as f:
-                            for line in f:
-                                geninfo += line
+                        geninfo = read_txt(filename)
                         exif_cache[fi_info[0]] = geninfo
-                        wib_db.update_exif_data_by_key(cursor, fi_info[0], geninfo)
+                        wib_db.update_exif_data(cursor, fi_info[0], geninfo)
                         new_exif = new_exif + 1
 
-                        m = re.search("(?:aesthetic_score:|Score:) (\d+.\d+)", geninfo, flags=re.IGNORECASE)
+                        m = re.search(r"(?:aesthetic_score:|Score:) (\d+.\d+)", geninfo, flags=re.IGNORECASE)
                         if m:
                             aes_value = m.group(1)
                         else:
@@ -703,6 +745,9 @@ def cache_exif(fileinfos):
                         wib_db.update_exif_data_by_key(cursor, fi_info[0], "aesthetic_score", aes_value)
                         new_aes = new_aes + 1
                     except Exception:
+                        if scan_again:
+                            # The image could not be read, e.g. network drive not available. Not saved, scan it again next time
+                            continue
                         if is_img:
                             logger.warning(f"cache_exif: No EXIF in image or txt file for {fi_info[0]}")
                         # Saved with defaults to not scan it again next time
@@ -752,8 +797,9 @@ def exif_delete_0(maint_wait):
     if opts.image_browser_scan_exif:
         with wib_db.transaction() as cursor:
             wib_db.delete_exif_0(cursor)
-        exif_cache = wib_db.load_exif_data(exif_cache)
-        aes_cache = wib_db.load_aes_data(aes_cache)
+        # Start empty, so that the deleted entries are read from the files again
+        exif_cache = wib_db.load_exif_data({})
+        aes_cache = wib_db.load_exif_data_by_key({}, "aesthetic_score", "Score")
         maint_last_msg = "Delete finished"
     else:
         maint_last_msg = "Exif cache not enabled in settings"
@@ -767,19 +813,22 @@ def exif_update_dirs(maint_update_dirs_path_recorder, maint_update_dirs_exif_dat
     elif maint_update_dirs_to == "":
         maint_last_msg = "To is empty"
     else:
-        maint_update_dirs_from = os.path.realpath(maint_update_dirs_from)
         maint_update_dirs_to = os.path.realpath(maint_update_dirs_to)
+        # The old directory can be a link to the new one by now, so also look for the path as it was entered
+        update_dirs_from = [os.path.realpath(maint_update_dirs_from), os.path.abspath(maint_update_dirs_from)]
+        update_dirs_from = {os.path.normcase(x).rstrip(os.path.sep): x for x in update_dirs_from if x != maint_update_dirs_to}
         rows = 0
         with wib_db.transaction() as cursor:
-            if maint_update_dirs_path_recorder:
-                wib_db.update_path_recorder_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
-            if maint_update_dirs_exif_data:
-                wib_db.update_exif_data_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
-            if maint_update_dirs_ranking:
-                wib_db.update_ranking_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
+            for maint_update_dirs_from in update_dirs_from.values():
+                if maint_update_dirs_path_recorder:
+                    wib_db.update_path_recorder_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
+                if maint_update_dirs_exif_data:
+                    wib_db.update_exif_data_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
+                if maint_update_dirs_ranking:
+                    wib_db.update_ranking_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
         if rows == 0:
             maint_last_msg = "No rows updated"
         else:
@@ -815,15 +864,17 @@ def reapply_ranking(path_recorder, maint_wait):
                 ranking_by_file = wib_db.get_ranking_by_file(cursor, file)
                 if ranking_by_file is None:
                     name = os.path.basename(file)
-                    (ranking_by_name, alternate_hash) = wib_db.get_ranking_by_name(cursor, name)
-                    # Is there a ranking only for the filename
-                    if ranking_by_name is not None:
+                    rankings_by_name = wib_db.get_rankings_by_name(cursor, name)
+                    # Are there rankings only for the filename
+                    if rankings_by_name:
                         hash = wib_db.get_hash(file)
-                        (alternate_file, alternate_ranking) = ranking_by_name
-                        if alternate_ranking is not None and alternate_hash is not None:
-                            (alternate_hash,) = alternate_hash
-                        # Does the found filename's file have no hash or the same hash?
-                        if alternate_hash is None or hash == alternate_hash:
+                        if hash is None:
+                            continue
+                        # Which of the found filename's files have the same hash or no hash?
+                        matches = [x for x in rankings_by_name if x[2] == hash or x[2] is None]
+                        if matches:
+                            # Prefer the same hash, then a file that doesn't exist anymore
+                            (alternate_file, alternate_ranking, _) = min(matches, key=lambda x: (x[2] is None, os.path.exists(x[0])))
                             if os.path.exists(alternate_file):
                                 # Insert ranking as a copy of the found filename's ranking
                                 wib_db.insert_ranking(cursor, file, alternate_ranking, hash)
@@ -880,16 +931,16 @@ def check_ext(ext):
     return found
 
 def exif_search(needle, haystack, use_regex):
-    # Convert both haystack and needle to lowercase for case-insensitive search
-    haystack = haystack.lower()
-    needle = needle.lower()
-    
     if use_regex:
         # Set regex flags for dotall (dot matches newline) and ignore case
         flags = re.DOTALL | re.IGNORECASE
         pattern = re.compile(needle, flags)
         return pattern.search(haystack) is not None
     else:
+        # Convert both haystack and needle to lowercase for case-insensitive search
+        haystack = haystack.lower()
+        needle = needle.lower()
+
         # Function to parse and evaluate the logical expression
         def parse_expression(expression):
             # Split the expression by 'or' to handle OR logic first
@@ -942,8 +993,8 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
             filenames = [finfo[0] for finfo in fileinfos]
         except Exception as e:
             logger.error(f"Database error in get_all_images: {str(e)}")
-            # Return what we have in case of error
-            filenames = [finfo[0] for finfo in fileinfos]
+            # Don't show the images without the filters
+            raise
     else:
         filenames = [finfo[0] for finfo in fileinfos]
     
@@ -975,15 +1026,28 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
     else:
         sort_values = {}
         if exif_cache:
-            pattern = re.compile("(?<=" + re.escape(sort_by + ":") + ").*?(?=(,|$))", flags=re.DOTALL | re.IGNORECASE)
+            # Only the whole key ("Steps", not "Hires steps"). The last one, because the prompt comes first
+            pattern = re.compile(r"(?:^|[,\n])\s*" + re.escape(sort_by + ":") + r"([^,\n]*)", flags=re.IGNORECASE)
+            # Values like ControlNet 0: "Module: canny, Model: ..." have keys of their own
+            quoted = re.compile(r':\s*"(?:\\.|[^"\\\n])*"')
             for fi_info in fileinfos:
-                match = pattern.search(exif_cache[fi_info[0]])
-                if match:
-                    sort_values[fi_info[0]] = match.group().strip()
+                exif = quoted.sub(lambda x: x.group().replace(",", " "), exif_cache.get(fi_info[0], "0"))
+                matches = pattern.findall(exif)
+                if matches:
+                    sort_values[fi_info[0]] = matches[-1].strip()
                 else:
                     sort_values[fi_info[0]] = "0"
+                if sort_by == "aesthetic_score":
+                    if sort_values[fi_info[0]] == "0":
+                        # aes_cache also has the values of "Score:"
+                        sort_values[fi_info[0]] = aes_cache.get(fi_info[0], "0")
+                    if not isinstance(atof(sort_values[fi_info[0]]), float):
+                        sort_values[fi_info[0]] = "0"
             if sort_by == "aesthetic_score" or sort_by == "cfg scale":
                 sort_float = True
+                for file, value in sort_values.items():
+                    if not isinstance(atof(value), float):
+                        sort_values[file] = "0"
             else:
                 sort_float = False
 
@@ -1003,7 +1067,7 @@ def get_all_images(dir_name, sort_by, sort_order, keyword, tab_base_tag_box, img
                     fileinfos = dict(sorted(fileinfos, key=lambda x: natural_keys(sort_values[x[0]])))
             filenames = [finfo for finfo in fileinfos]
         else:
-            filenames = [finfo for finfo in fileinfos]
+            filenames = [finfo[0] for finfo in fileinfos]
     return filenames
 
 def _process_exif_data(fileinfos, exif_keyword, negative_prompt_search, use_regex, ranking_filter, ranking_filter_min, ranking_filter_max, aes_filter_min, aes_filter_max):
@@ -1025,17 +1089,14 @@ def _process_exif_data(fileinfos, exif_keyword, negative_prompt_search, use_rege
                     for file_info in fileinfos:
                         file_name = file_info[0]
                         file_exif = exif_cache[file_name]
-                        file_exif_lc = file_exif.lower()
-                        start_index = file_exif_lc.find(np)
-                        end_index = file_exif.find("\n", start_index)
+                        match = np_image.search(file_exif) or np_db.search(file_exif)
                         if negative_prompt_search == "Only":
-                            start_index = start_index + len(np)
-                            sub_string = file_exif[start_index:end_index].strip()
+                            sub_string = match.group(1).strip() if match else ""
                             if exif_search(exif_keyword, sub_string, use_regex):
                                 result.append(file_info)
                         else:
-                            sub_string = file_exif[start_index:end_index].strip()
-                            file_exif = file_exif.replace(sub_string, "")
+                            if match:
+                                file_exif = file_exif[:match.start()] + file_exif[match.end():]
                             
                             if exif_search(exif_keyword, file_exif, use_regex):
                                 result.append(file_info)
@@ -1063,11 +1124,11 @@ def _process_exif_data(fileinfos, exif_keyword, negative_prompt_search, use_rege
             if ranking_filter == "Min-max":
                 try:
                     ranking_filter_min_num = int(ranking_filter_min)
-                except ValueError:
+                except (TypeError, ValueError):
                     ranking_filter_min_num = 0
                 try:
                     ranking_filter_max_num = int(ranking_filter_max)
-                except ValueError:
+                except (TypeError, ValueError):
                     ranking_filter_max_num = 0
                 if ranking_filter_min_num < 1:
                     ranking_filter_min_num = 1
@@ -1257,9 +1318,10 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
                     try:
                         with Image.open(file) as image:
                             _, geninfo, info = modules.extras.run_pnginfo(image)
-                    except UnidentifiedImageError as e:
+                    except Exception as e:
+                        # E.g. a damaged EXIF block
                         info = ""
-                        logger.warning(f"UnidentifiedImageError: {e}")
+                        logger.warning(f"{type(e).__name__}: {e}: {file}")
                 if opts.image_browser_use_thumbnail:
                     image_gallery[int(num)] = filenames[file_num]
             else:
@@ -1379,7 +1441,7 @@ def img_file_info_format_visibility(img_file_info_format):
 def img_file_info_do_format(img_file_info):
     img_file_info_formatted = []
     prompt, negative_prompt, key_value_pairs = wib_db.split_exif_data(img_file_info)
-    if key_value_pairs:
+    if key_value_pairs or prompt or negative_prompt:
         key_value_pairs.append(("Prompt", prompt))
         key_value_pairs.append(("Negative prompt", negative_prompt))
         # Sort the key_value_pairs by the order in img_file_info_order
@@ -1950,19 +2012,21 @@ def run_pnginfo(image, image_path, image_file_name):
     if image is None or os.path.splitext(image_file_name)[1].lower() not in image_ext_list:
         return "", "", "", "", ""
     try:
-        geninfo, items = images.read_info_from_image(image)
+        # Gradio has already rotated the image according to its orientation, and that makes the exif comment unreadable
+        with Image.open(image_file_name) as original_image:
+            geninfo, items = images.read_info_from_image(original_image)
         info = pnginfo2html(geninfo, items)
-    except UnidentifiedImageError as e:
+    except Exception as e:
+        # E.g. a damaged EXIF block
         geninfo = None
         info = ""
+        logger.warning(f"{type(e).__name__}: {e}: {image_file_name}")
     
     if geninfo is None:
         try:
             filename = os.path.splitext(image_file_name)[0] + ".txt"
             geninfo = ""
-            with open(filename) as f:
-                for line in f:
-                    geninfo += line
+            geninfo = read_txt(filename)
         except Exception:
             logger.warning(f"run_pnginfo: No EXIF in image or txt file")
 
