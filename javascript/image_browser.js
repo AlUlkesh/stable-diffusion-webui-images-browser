@@ -154,17 +154,24 @@ const image_browser_click_preview = async function() {
     }
 }
 
+function image_browser_renew_closed_page() {
+    // An image opened before the refresh is done would be closed by image_browser_turnpage, so wait for it
+    const tab_base_tag = image_browser_current_tab()
+    gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").style.pointerEvents = "none"
+    image_browser_renew_page(tab_base_tag)
+}
+
 const image_browser_click_clear = function(event) {
     // Not for the click by image_browser_turnpage, that would refresh the page again and again
     if (event.isTrusted) {
-        image_browser_renew_page(image_browser_current_tab())
+        image_browser_renew_closed_page()
     }
 }
 
 const image_browser_keydown_preview = function(event) {
     // Gradio closes the image with Esc, so do the same as for the close button
     if (event.code == "Escape") {
-        image_browser_renew_page(image_browser_current_tab())
+        image_browser_renew_closed_page()
     }
 }
 
@@ -238,6 +245,8 @@ async function image_browser_turnpage(tab_base_tag) {
     } catch (e) {
         console.error(e)
     }
+
+    gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").style.pointerEvents = "auto"
 
     // Scroll to top of grid
     try {
