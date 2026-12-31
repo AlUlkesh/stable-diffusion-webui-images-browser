@@ -712,11 +712,15 @@ function image_browser_active() {
     return ext_active && ext_active.style.display !== "none"
 }
 
-async function image_browser_wait_for_img_show(tab_base_tag) {
+async function image_browser_wait_for_img_show(tab_base_tag, wait_for_ranking = false) {
     // Returns true as soon as the server knows about the image that is open now, or false if the user has moved on to another one or if the server failed
     const deleteBtn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
     const set_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_set_index")
     const image_index = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_index textarea`)
+    // The ranking arrives after "File Name" and would replace one that is set before that
+    const file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_file_name textarea`)
+    const ranking_file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_ranking_file_name textarea`)
+    const ranking_shown = () => !wait_for_ranking || ranking_file_name.value === file_name.value
     const img_index = set_btn.getAttribute("img_index")
     const still_open = () => image_browser_preview_open(tab_base_tag) && set_btn.getAttribute("img_index") === img_index && !set_btn.hasAttribute("img_show_failed")
 
@@ -725,7 +729,7 @@ async function image_browser_wait_for_img_show(tab_base_tag) {
     // 60 seconds in milliseconds
     const timeout = 60000
 
-    while (still_open() && (image_browser_img_show_in_progress || deleteBtn.style.pointerEvents == "none" || image_index.value !== img_index)) {
+    while (still_open() && (image_browser_img_show_in_progress || deleteBtn.style.pointerEvents == "none" || image_index.value !== img_index || !ranking_shown())) {
         if (Date.now() - startTime > timeout) {
             throw new Error("image_browser_wait_for_img_show: 60 seconds have passed / " + image_browser_img_show_in_progress + " / " + deleteBtn.style.pointerEvents + " / " + image_index.value)
         }
@@ -800,7 +804,7 @@ function image_browser_keydown() {
         if (event.code >= "Digit0" && event.code <= "Digit5" && modifiers_none) {
             const selectedValue = event.code.charAt(event.code.length - 1)
             const radioInputs = gradioApp().getElementById(tab_base_tag + "_control_image_browser_ranking").getElementsByTagName("input")
-            image_browser_wait_for_img_show(tab_base_tag).then((shown) => {
+            image_browser_wait_for_img_show(tab_base_tag, true).then((shown) => {
                 if (!shown) return
                 for (const input of radioInputs) {
                     if (input.value === selectedValue || (selectedValue === '0' && input === radioInputs[radioInputs.length - 1])) {
