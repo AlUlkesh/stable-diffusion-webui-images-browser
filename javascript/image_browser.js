@@ -117,9 +117,23 @@ const image_browser_click_image = async function() {
     if (curr_idx != index) {
         set_btn.setAttribute("img_index", index)
     }
+    image_browser_img_show_start(tab_base_tag)
     await image_browser_unlock()
     set_btn.click()
     if (image_browser_debug) console.log("image_browser_click_image:end")
+}
+
+function image_browser_block_buttons(tab_base_tag, block) {
+    // These work on the image the server knows about
+    for (const id of ["_image_browser_del_img_btn", "_image_browser_favorites_btn", "_image_browser_to_dir_btn", "_control_image_browser_ranking"]) {
+        gradioApp().getElementById(tab_base_tag + id)?.style.setProperty("pointer-events", block ? "none" : "auto")
+    }
+}
+
+function image_browser_img_show_start(tab_base_tag) {
+    // The server still has the previous image until image_browser_img_show_progress_update
+    image_browser_img_show_in_progress = true
+    image_browser_block_buttons(tab_base_tag, true)
 }
 
 const image_browser_click_preview = async function() {
@@ -175,10 +189,12 @@ function image_browser_close_button(tab_base_tag) {
 
 async function image_browser_refresh_current_page_preview() { 
     if (image_browser_debug) console.log("image_browser_refresh_current_page_preview:start")
+    image_browser_img_show_start(image_browser_current_tab())
     await image_browser_delay(200)
     const tab_base_tag = image_browser_current_tab()
     if (!image_browser_preview_open(tab_base_tag)) {
         image_browser_img_show_in_progress = false
+        image_browser_block_buttons(tab_base_tag, false)
         if (image_browser_debug) console.log("image_browser_refresh_current_page_preview:end")
         return
     }
@@ -617,9 +633,9 @@ function image_browser_img_show_progress_update(tab_base_tag) {
     }
     image_browser_img_show_repeated = null
     image_browser_img_show_in_progress = false
+    image_browser_block_buttons(tab_base_tag, false)
     // Prevent delete button spam
     const del_img_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
-    del_img_btn.style.pointerEvents = "auto"
     del_img_btn.style.cursor = "default"
     del_img_btn.style.opacity = "1"
     if (image_browser_debug) console.log("image_browser_img_show_progress_update:end")
