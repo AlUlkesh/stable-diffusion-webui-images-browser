@@ -229,6 +229,11 @@ def setup_debug():
     except AttributeError:
         common_logger = False
         logger = logging.getLogger(__name__)
+    for handler in list(logger.handlers):
+        # After "Reload UI" the logger still has the handlers from before. Leave those of the webui alone
+        if not common_logger or os.path.basename(getattr(handler, "baseFilename", "")) == os.path.basename(log_file):
+            logger.removeHandler(handler)
+            handler.close()
     logger.disabled = False
     logger_mode = logging.ERROR
     level_value = 0
