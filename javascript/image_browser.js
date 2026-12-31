@@ -780,6 +780,17 @@ function image_browser_keydown() {
             modifiers_none = true
         }
 
+        // If the image has the focus, Gradio also shows another one if the arrow keys are pressed together with e.g. Alt or Shift
+        const preview = target.closest(".preview")
+        if (preview && (event.code == "ArrowLeft" || event.code == "ArrowRight") && !modifiers_none) {
+            if (modifiers_pressed) {
+                // The page is turned, that closes the image
+                image_browser_img_show_failed(tab_base_tag)
+            } else {
+                image_browser_click_preview.call(preview)
+            }
+        }
+
         // Don't let the browser change the ranking with the arrow keys
         if (ranking_radio && (event.code == "ArrowLeft" || event.code == "ArrowRight") && (modifiers_none || modifiers_pressed)) {
             event.preventDefault()
