@@ -18,7 +18,8 @@ exif_cache_file = os.path.join(scripts.basedir(), "exif_data.json")
 ranking_file = os.path.join(scripts.basedir(), "ranking.json")
 archive = os.path.join(scripts.basedir(), "archive")
 source_db_file = os.path.join(scripts.basedir(), "wib.sqlite3")
-tmp_db_file = os.path.join(gettempdir(), "sd-images-browser.sqlite3")
+# One file per installation, the temp directory is shared. Real path, because the extension directory can be a link to the one of another webui
+tmp_db_file = os.path.join(gettempdir(), f"sd-images-browser-{hashlib.sha256(os.fsencode(os.path.realpath(source_db_file))).hexdigest()[:12]}.sqlite3")
 
 db_file = source_db_file
 if getattr(shared.cmd_opts, "image_browser_tmp_db", False):
@@ -37,6 +38,7 @@ st = "Steps: "
 timeout = 60 # Timeout for locked database in seconds
 max_retries = 5  # Number of retries for locked database
 retry_delay = 1  # Initial delay between retries in seconds
+nocase = "COLLATE NOCASE" if os.name == "nt" else ""  # Windows ignores upper and lower case in paths
 
 @contextmanager
 def transaction(db = db_file):
@@ -190,7 +192,8 @@ def migrate_path_recorder(cursor):
                 depth = values["depth"]
                 path_display = f"{path} [{depth}]"
                 cursor.execute('''
-                INSERT INTO path_recorder (path, depth, path_display)
+                INSERT OR REPLACE
+                INTO path_recorder (path, depth, path_display)
                 VALUES (?, ?, ?)
                 ''', (path, depth, path_display))
         except json.JSONDecodeError:
@@ -200,7 +203,8 @@ def migrate_path_recorder(cursor):
                 while len(path) > 0:
                     path = os.path.realpath(path)
                     cursor.execute('''
-                    INSERT INTO path_recorder (path, depth, path_display)
+                    INSERT OR REPLACE
+                    INTO path_recorder (path, depth, path_display)
                     VALUES (?, ?, ?)
                     ''', (path, 0, f"{path} [0]"))
                     path = f.readline().rstrip("\n")
@@ -329,6 +333,12 @@ def update_exif_data(cursor, file, info):
                 ''', (file, key, value))
             except sqlite3.IntegrityError:
                 pass
+    else:
+        # Nothing to save, but there can be old entries
+        cursor.execute('''
+        DELETE FROM exif_data
+        WHERE file = ?
+        ''', (file,))
 
     return
 
@@ -352,7 +362,8 @@ def migrate_ranking(cursor):
                 file = os.path.realpath(file)
                 name = os.path.basename(file)
                 cursor.execute('''
-                INSERT INTO ranking (file, name, ranking)
+                INSERT OR REPLACE
+                INTO ranking (file, name, ranking)
                 VALUES (?, ?, ?)
                 ''', (file, name, info))
 
@@ -361,14 +372,31 @@ def migrate_ranking(cursor):
 def get_hash(file):
     # Get filehash without exif info
     try:
-        image = Image.open(file)
+        with Image.open(file) as image:
+            hash = hashlib.sha512(image.tobytes()).hexdigest()
     except Exception as e:
-        print(e)
-
-    hash = hashlib.sha512(image.tobytes()).hexdigest()
-    image.close()
+        print(f"Image Browser: No hash for {file}: {e}")
+        hash = None
 
     return hash
+
+def update_filehash(cursor, file):
+    hash = get_hash(file)
+    if hash is not None:
+        cursor.execute('''
+        INSERT OR REPLACE
+        INTO filehash (file, hash)
+        VALUES (?, ?)
+        ''', (file, hash))
+    else:
+        # Keep an older hash. An empty one never matches, without any the ranking would match all files with the same name
+        cursor.execute('''
+        INSERT OR IGNORE
+        INTO filehash (file, hash)
+        VALUES (?, '')
+        ''', (file,))
+
+    return
 
 def migrate_filehash(cursor, version):
     if version <= "4":
@@ -380,12 +408,7 @@ def migrate_filehash(cursor, version):
     ''')
     for (file,) in cursor.fetchall():
         if os.path.exists(file):
-            hash = get_hash(file)
-            cursor.execute('''
-            INSERT OR REPLACE
-            INTO filehash (file, hash)
-            VALUES (?, ?)
-            ''', (file, hash))
+            update_filehash(cursor, file)
 
     return
 
@@ -533,7 +556,8 @@ def migrate_ranking_dirs(cursor, db_version):
     return
 
 def check():
-    if not os.path.exists(db_file):
+    # An empty file is left behind if the creation failed
+    if not os.path.exists(db_file) or os.path.getsize(db_file) == 0:
         print("Image Browser: Creating database")
         with transaction() as cursor:
             create_db(cursor)
@@ -617,12 +641,7 @@ def update_ranking(file, ranking):
             VALUES (?, ?, ?)
             ''', (file, name, ranking))
 
-            hash = get_hash(file)
-            cursor.execute('''
-            INSERT OR REPLACE
-            INTO filehash (file, hash)
-            VALUES (?, ?)
-            ''', (file, hash))
+            update_filehash(cursor, file)
 
     return
 
@@ -655,35 +674,57 @@ def delete_path_recorder(path):
 
     return
 
+def add_sep(path):
+    # os.path.join(path, "") doesn't add a separator to the root of a network share
+    return path.rstrip(os.path.sep) + os.path.sep
+
 def update_path_recorder_mult(cursor, update_from, update_to):
-    cursor.execute('''
-    UPDATE path_recorder
-    SET path = ?,
-        path_display = ? || SUBSTR(path_display, LENGTH(?) + 1)
-    WHERE path = ?
-    ''', (update_to, update_to, update_from, update_from))
+    from_sep = add_sep(update_from)
+    to_sep = add_sep(update_to)
+    # The directory itself and its sub directories
+    cursor.execute(f'''
+    UPDATE OR REPLACE path_recorder
+    SET path = CASE WHEN LENGTH(path) <= LENGTH(:from_sep)
+                    THEN :to
+                    ELSE :to_sep || SUBSTR(path, LENGTH(:from_sep) + 1) END,
+        path_display = CASE WHEN LENGTH(path) <= LENGTH(:from_sep)
+                            THEN :to || SUBSTR(path_display, LENGTH(path) + 1)
+                            ELSE :to_sep || SUBSTR(path_display, LENGTH(:from_sep) + 1) END
+    WHERE path = :from {nocase}
+       OR SUBSTR(path, 1, LENGTH(:from_sep)) = :from_sep {nocase}
+    ''', {"from": update_from.rstrip(os.path.sep), "to": update_to, "from_sep": from_sep, "to_sep": to_sep})
 
     return
 
 def update_exif_data_mult(cursor, update_from, update_to):
-    update_from = update_from + os.path.sep
-    update_to = update_to + os.path.sep
-    cursor.execute('''
-    UPDATE exif_data
+    update_from = add_sep(update_from)
+    update_to = add_sep(update_to)
+    # Files already read in the new directory keep their data
+    cursor.execute(f'''
+    UPDATE OR IGNORE exif_data
     SET file = ? || SUBSTR(file, LENGTH(?) + 1)
-    WHERE file like ? || '%'
-    ''', (update_to, update_from, update_from))
+    WHERE SUBSTR(file, 1, LENGTH(?)) = ? {nocase}
+      AND ? || SUBSTR(file, LENGTH(?) + 1) NOT IN (SELECT file FROM exif_data)
+    ''', (update_to, update_from, update_from, update_from, update_to, update_from))
 
     return
 
 def update_ranking_mult(cursor, update_from, update_to):
-    update_from = update_from + os.path.sep
-    update_to = update_to + os.path.sep
-    cursor.execute('''
-    UPDATE ranking
+    update_from = add_sep(update_from)
+    update_to = add_sep(update_to)
+    # Files already ranked in the new directory keep their ranking and hash
+    cursor.execute(f'''
+    UPDATE OR REPLACE filehash
     SET file = ? || SUBSTR(file, LENGTH(?) + 1)
-    WHERE file like ? || '%'
-    ''', (update_to, update_from, update_from))
+    WHERE SUBSTR(file, 1, LENGTH(?)) = ? {nocase}
+      AND ? || SUBSTR(file, LENGTH(?) + 1) NOT IN (SELECT file FROM ranking)
+    ''', (update_to, update_from, update_from, update_from, update_to, update_from))
+
+    cursor.execute(f'''
+    UPDATE OR IGNORE ranking
+    SET file = ? || SUBSTR(file, LENGTH(?) + 1)
+    WHERE SUBSTR(file, 1, LENGTH(?)) = ? {nocase}
+    ''', (update_to, update_from, update_from, update_from))
 
     return
 
@@ -710,26 +751,15 @@ def get_ranking_by_file(cursor, file):
 
     return ranking_value
 
-def get_ranking_by_name(cursor, name):
+def get_rankings_by_name(cursor, name):
     cursor.execute('''
-    SELECT file, ranking
+    SELECT ranking.file, ranking.ranking, filehash.hash
     FROM ranking
-    WHERE name = ?
+    LEFT JOIN filehash ON filehash.file = ranking.file
+    WHERE ranking.name = ?
     ''', (name,))
-    ranking_value = cursor.fetchone()
 
-    if ranking_value is not None:
-        (file, _) = ranking_value
-        cursor.execute('''
-        SELECT hash
-        FROM filehash
-        WHERE file = ?
-        ''', (file,))
-        hash_value = cursor.fetchone()
-    else:
-        hash_value = None
-
-    return ranking_value, hash_value
+    return cursor.fetchall()
 
 def insert_ranking(cursor, file, ranking, hash):
     name = os.path.basename(file)
@@ -864,7 +894,7 @@ def get_exif_dirs():
         FROM exif_data
         ''')
 
-    rows = cursor.fetchall()
+        rows = cursor.fetchall()
 
     dirs = {}
     for row in rows:

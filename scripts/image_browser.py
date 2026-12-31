@@ -752,8 +752,9 @@ def exif_delete_0(maint_wait):
     if opts.image_browser_scan_exif:
         with wib_db.transaction() as cursor:
             wib_db.delete_exif_0(cursor)
-        exif_cache = wib_db.load_exif_data(exif_cache)
-        aes_cache = wib_db.load_aes_data(aes_cache)
+        # Start empty, so that the deleted entries are read from the files again
+        exif_cache = wib_db.load_exif_data({})
+        aes_cache = wib_db.load_exif_data_by_key({}, "aesthetic_score", "Score")
         maint_last_msg = "Delete finished"
     else:
         maint_last_msg = "Exif cache not enabled in settings"
@@ -767,19 +768,22 @@ def exif_update_dirs(maint_update_dirs_path_recorder, maint_update_dirs_exif_dat
     elif maint_update_dirs_to == "":
         maint_last_msg = "To is empty"
     else:
-        maint_update_dirs_from = os.path.realpath(maint_update_dirs_from)
         maint_update_dirs_to = os.path.realpath(maint_update_dirs_to)
+        # The old directory can be a link to the new one by now, so also look for the path as it was entered
+        update_dirs_from = [os.path.realpath(maint_update_dirs_from), os.path.abspath(maint_update_dirs_from)]
+        update_dirs_from = {os.path.normcase(x).rstrip(os.path.sep): x for x in update_dirs_from if x != maint_update_dirs_to}
         rows = 0
         with wib_db.transaction() as cursor:
-            if maint_update_dirs_path_recorder:
-                wib_db.update_path_recorder_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
-            if maint_update_dirs_exif_data:
-                wib_db.update_exif_data_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
-            if maint_update_dirs_ranking:
-                wib_db.update_ranking_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
-                rows = rows + cursor.rowcount
+            for maint_update_dirs_from in update_dirs_from.values():
+                if maint_update_dirs_path_recorder:
+                    wib_db.update_path_recorder_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
+                if maint_update_dirs_exif_data:
+                    wib_db.update_exif_data_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
+                if maint_update_dirs_ranking:
+                    wib_db.update_ranking_mult(cursor, maint_update_dirs_from, maint_update_dirs_to)
+                    rows = rows + cursor.rowcount
         if rows == 0:
             maint_last_msg = "No rows updated"
         else:
@@ -815,15 +819,17 @@ def reapply_ranking(path_recorder, maint_wait):
                 ranking_by_file = wib_db.get_ranking_by_file(cursor, file)
                 if ranking_by_file is None:
                     name = os.path.basename(file)
-                    (ranking_by_name, alternate_hash) = wib_db.get_ranking_by_name(cursor, name)
-                    # Is there a ranking only for the filename
-                    if ranking_by_name is not None:
+                    rankings_by_name = wib_db.get_rankings_by_name(cursor, name)
+                    # Are there rankings only for the filename
+                    if rankings_by_name:
                         hash = wib_db.get_hash(file)
-                        (alternate_file, alternate_ranking) = ranking_by_name
-                        if alternate_ranking is not None and alternate_hash is not None:
-                            (alternate_hash,) = alternate_hash
-                        # Does the found filename's file have no hash or the same hash?
-                        if alternate_hash is None or hash == alternate_hash:
+                        if hash is None:
+                            continue
+                        # Which of the found filename's files have the same hash or no hash?
+                        matches = [x for x in rankings_by_name if x[2] == hash or x[2] is None]
+                        if matches:
+                            # Prefer the same hash, then a file that doesn't exist anymore
+                            (alternate_file, alternate_ranking, _) = min(matches, key=lambda x: (x[2] is None, os.path.exists(x[0])))
                             if os.path.exists(alternate_file):
                                 # Insert ranking as a copy of the found filename's ranking
                                 wib_db.insert_ranking(cursor, file, alternate_ranking, hash)
