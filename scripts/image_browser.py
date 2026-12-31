@@ -1,4 +1,4 @@
-from PIL import Image, ImageOps, UnidentifiedImageError, ImageDraw
+from PIL import Image, ImageOps, UnidentifiedImageError, ImageDraw, PngImagePlugin
 from datetime import datetime
 from io import StringIO, BytesIO
 from itertools import chain
@@ -23,6 +23,8 @@ import modules.extras
 import modules.images
 import modules.ui
 import os
+import piexif
+import piexif.helper
 import platform
 import random
 import re
@@ -1329,33 +1331,99 @@ def img_file_name_changed(img_file_name, favorites_btn, to_dir_btn):
 
     return ranking_current, ranking, "", favorites_btn, to_dir_btn
 
+def insert_png_info(geninfo, img_file_name, new_file_name):
+    # Replace only the parameters text, copy everything else as it is
+    pnginfo = PngImagePlugin.PngInfo()
+    pnginfo.add_text("parameters", geninfo)
+    with open(img_file_name, "rb") as f:
+        data = f.read()
+    with open(new_file_name, "wb") as f:
+        # Signature and IHDR
+        pos = 33
+        f.write(data[:pos])
+        for chunk in pnginfo.chunks:
+            PngImagePlugin.putchunk(f, chunk[0], chunk[1])
+        while pos < len(data):
+            end = pos + int.from_bytes(data[pos:pos + 4], "big") + 12
+            is_text = data[pos + 4:pos + 8] in [b"tEXt", b"zTXt", b"iTXt"]
+            if not (is_text and data[pos + 8:end].startswith(b"parameters\0")):
+                f.write(data[pos:end])
+            pos = end
+
 def update_exif(img_file_name, key, value):
-    image = Image.open(img_file_name)
-    geninfo, items = images.read_info_from_image(image)  
+    try:
+        image = Image.open(img_file_name)
+        geninfo, items = images.read_info_from_image(image)  
+    except Exception as e:
+        logger.error(f"Ranking could not be saved in {img_file_name}: {e}")
+        return None
     if geninfo is not None:
-        if f"{key}: " in geninfo:
-            if value == "None":
-                geninfo = re.sub(f", {key}: \d+(\.\d+)*", "", geninfo)
-            else:
-                geninfo = re.sub(f"{key}: \d+(\.\d+)*", f"{key}: {value}", geninfo)
-        else:
+        # The value is always at the end, the same text elsewhere belongs to the prompt
+        geninfo = re.sub(rf", {key}: (\d+(\.\d+)*|None)\s*$", "", geninfo)
+        if value != "None":
             geninfo = f"{geninfo}, {key}: {value}"
+    else:
+        # Nothing to add the value to, leave the file alone
+        return None
+
+    if getattr(image, "n_frames", 1) > 1:
+        logger.warning(f"Ranking is only saved in the database, the frames of {img_file_name} would get lost")
+        return None
+
+    if image.format == "AVIF":
+        # piexif can't replace the comment here, and saving the image again would lose quality
+        logger.warning(f"Ranking is only saved in the database, {img_file_name} would lose quality")
+        return None
+
+    if image.format == "PNG":
+        # Exif data and the texts of NovelAI are read instead of the parameters text, the value would never be found there
+        image.info["parameters"] = key
+        if images.read_info_from_image(image)[0] != key:
+            logger.warning(f"Ranking is only saved in the database, {img_file_name} doesn't use the parameters text")
+            return None
     
     original_time = os.path.getmtime(img_file_name)
-    images.save_image(image, os.path.dirname(img_file_name), "", extension=os.path.splitext(img_file_name)[1][1:], info=geninfo, forced_filename=os.path.splitext(os.path.basename(img_file_name))[0], save_to_dirs=False)
-    os.utime(img_file_name, (original_time, original_time))
+    temp_file_name = f"{img_file_name}.tmp"
+    # Not using images.save_image here, its options are meant for new images: they can resize the image or write other files
+    try:
+        if image.format == "PNG":
+            insert_png_info(geninfo, img_file_name, temp_file_name)
+        elif image.format == "GIF":
+            # Sorting the palette again would change the hash
+            image.save(temp_file_name, format=image.format, comment=geninfo, optimize=False)
+        else:
+            exif = piexif.load(image.info["exif"]) if "exif" in image.info else {"Exif": {}}
+            exif["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(geninfo, encoding="unicode")
+            # Only replace the comment, saving the image again would lose quality and the other exif data
+            piexif.insert(piexif.dump(exif), img_file_name, temp_file_name)
+        os.utime(temp_file_name, (original_time, original_time))
+        image.close()
+        os.replace(temp_file_name, img_file_name)
+    except Exception as e:
+        logger.error(f"Ranking could not be saved in {img_file_name}: {e}")
+        if os.path.exists(temp_file_name):
+            os.remove(temp_file_name)
+        return None
     return geninfo
 
 def update_ranking(img_file_name, ranking_current, ranking, img_file_info):
     # ranking = None is different than ranking = "None"! None means no radio button selected. "None" means radio button called "None" selected.
-    if ranking is None or os.path.splitext(img_file_name)[1] not in image_ext_list:
+    if ranking is None or os.path.splitext(img_file_name)[1].lower() not in image_ext_list:
         return ranking_current, None, img_file_info
 
     saved_ranking, _ = get_ranking(img_file_name)
     if saved_ranking != ranking:
         wib_db.update_ranking(img_file_name, ranking)
         if opts.image_browser_ranking_pnginfo:
-            img_file_info = update_exif(img_file_name, "Ranking", ranking)
+            geninfo = update_exif(img_file_name, "Ranking", ranking)
+            if geninfo is not None:
+                img_file_info = geninfo
+                if img_file_name in exif_cache:
+                    exif_cache[img_file_name] = geninfo
+                    with wib_db.transaction() as cursor:
+                        wib_db.update_exif_data(cursor, img_file_name, geninfo)
+                        # update_exif_data removes all previous entries of the file
+                        wib_db.update_exif_data_by_key(cursor, img_file_name, "aesthetic_score", aes_cache.get(img_file_name, "0"))
     return ranking, None, img_file_info
 
 def show_video(video_checkbox, img_file_name):
