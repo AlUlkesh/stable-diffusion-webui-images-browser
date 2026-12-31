@@ -31,6 +31,7 @@ import stat
 import subprocess as sp
 import sys
 import tempfile
+import threading
 import time
 import torch
 import traceback
@@ -75,6 +76,7 @@ except ImportError:
 importlib.reload(wib_db)
 
 yappi_do = False
+save_files_lock = threading.Lock()
 
 components_list = ["Sort by", "Filename keyword search", "EXIF keyword search", "Ranking Filter", "Aesthestic Score", "Generation Info", "File Name", "File Time", "Open Folder", "Send to buttons", "Copy to directory", "Gallery Controls Bar", "Ranking Bar", "Delete Bar", "Additional Generation Info"]
 
@@ -102,7 +104,7 @@ openoutpaint = False
 controlnet = False
 js_dummy_return = None
 log_file = os.path.join(scripts.basedir(), "image_browser.log")
-optimized_cache = None
+optimized_cache = os.path.join(tempfile.gettempdir(),"optimized")
 show_progress_setting = True
 gradio_min = "3.23.0"
 gradio3_new_gallery_syntax = "3.39.0"
@@ -379,6 +381,45 @@ def ranking_filter_settings(page_index, turn_page_switch, ranking_filter):
     page_index = 1
     return page_index, turn_page_switch + 1, gr.update(interactive=interactive), gr.update(interactive=interactive)
 
+def forget_files(filenames):
+    # A new file can get the same path, it must not inherit thumbnail, exif data and ranking
+    try:
+        wib_db.delete_files(filenames)
+    except Exception as e:
+        logger.warning(f"Failed to delete files from database: {e}")
+    for filename in filenames:
+        exif_cache.pop(filename, None)
+        aes_cache.pop(filename, None)
+        for cache_path in hash_image_path(filename):
+            try:
+                if os.path.exists(cache_path):
+                    os.remove(cache_path)
+            except OSError as e:
+                logger.warning(f"Failed to delete thumbnail: {e}")
+
+def copy_file(src, dst):
+    try:
+        shutil.copyfile(src, dst)
+    except shutil.SameFileError:
+        raise
+    except Exception:
+        # Don't leave an incomplete copy
+        remove_files([dst])
+        raise
+    try:
+        shutil.copystat(src, dst)
+    except OSError as e:
+        # Some network drives refuse date and permissions, the copy itself is complete
+        logger.warning(f"Failed to copy date and permissions: {e}")
+
+def remove_files(filenames):
+    for filename in filenames:
+        try:
+            if os.path.exists(filename):
+                os.remove(filename)
+        except OSError as e:
+            logger.warning(f"Failed to remove file: {e}")
+
 def reduplicative_file_move(src, dst):
     def same_name_file(basename, path):
         name, ext = os.path.splitext(basename)
@@ -394,7 +435,12 @@ def reduplicative_file_move(src, dst):
                     if number.isdigit():
                         if int(number) > max_num:
                             max_num = int(number)
+        while is_taken(os.path.join(path, f"{name}({max_num + 1}){ext}")):
+            max_num += 1
         return f"{name}({max_num + 1}){ext}"
+    def is_taken(path):
+        return os.path.exists(path) or (src_txt_exists and os.path.exists(totxt(path)))
+    os.makedirs(dst, exist_ok=True)
     name = os.path.basename(src)
     save_name = os.path.join(dst, name)
     src_txt_exists = False
@@ -402,25 +448,59 @@ def reduplicative_file_move(src, dst):
         src_txt = totxt(src)
         if os.path.exists(src_txt):
             src_txt_exists = True
-    if not os.path.exists(save_name):
-        if opts.image_browser_copy_image:
-            shutil.copy2(src, dst)
-            if opts.image_browser_txt_files and src_txt_exists:
-                shutil.copy2(src_txt, dst)
-        else:
-            shutil.move(src, dst)
-            if opts.image_browser_txt_files and src_txt_exists:
-                shutil.move(src_txt, dst)
+    if is_taken(save_name):
+        save_name = os.path.join(dst, same_name_file(name, dst))
+    if opts.image_browser_copy_image:
+        copy_file(src, save_name)
     else:
-        name = same_name_file(name, dst)
-        if opts.image_browser_copy_image:
-            shutil.copy2(src, os.path.join(dst, name))
-            if opts.image_browser_txt_files and src_txt_exists:
-                shutil.copy2(src_txt, totxt(os.path.join(dst, name)))
+        shutil.move(src, save_name, copy_file)
+    if src_txt_exists:
+        try:
+            if opts.image_browser_copy_image:
+                copy_file(src_txt, totxt(save_name))
+            else:
+                shutil.move(src_txt, totxt(save_name), copy_file)
+        except Exception as e:
+            # Must not raise, the file has already been moved or copied
+            logger.warning(f"Failed to handle txt file: {e}")
+    return save_name
+
+def move_ranking(src, dst):
+    # Must not raise, the file has already been moved or copied
+    try:
+        # Same notation as in the gallery
+        dst = os.path.join(os.path.realpath(os.path.dirname(dst)), os.path.basename(dst))
+        wib_db.update_ranking(dst, wib_db.select_ranking(src))
+        if not os.path.exists(src):
+            forget_files([src])
+    except Exception as e:
+        logger.warning(f"Failed to move or copy ranking: {e}")
+
+def list_files(path):
+    # Subdirectories can be links, also to a directory that has already been read
+    filenames = set()
+    read_dirs = set()
+    for root, dirs, files in os.walk(path, followlinks=True):
+        root = os.path.realpath(root)
+        if root in read_dirs:
+            dirs.clear()
         else:
-            shutil.move(src, os.path.join(dst, name))
-            if opts.image_browser_txt_files and src_txt_exists:
-                shutil.move(src_txt, totxt(os.path.join(dst, name)))
+            read_dirs.add(root)
+            filenames.update(os.path.join(root, file) for file in files)
+    return filenames
+
+def rename_in_log(path, old_name, new_name):
+    # save_files has just added a row with the old name at the end of its log.csv
+    try:
+        with open(os.path.join(path, "log.csv"), "r+b") as file:
+            log = file.read()
+            position = log.rfind(old_name.encode("utf8"))
+            if position >= 0:
+                file.seek(position)
+                file.write(new_name.encode("utf8") + log[position + len(old_name.encode("utf8")):])
+                file.truncate()
+    except Exception as e:
+        logger.warning(f"Failed to update log.csv: {e}")
 
 def is_save_files_expects_tuple():
     result = True
@@ -447,6 +527,7 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
             # First, we need to prepare the data in the format expected by save_files
             
             # Read image metadata
+            image = None
             try:
                 image = Image.open(file_name)
                 geninfo, items = images.read_info_from_image(image)
@@ -481,70 +562,152 @@ def save_image(file_name, filenames, page_index, turn_page_switch, dest_path):
 
                     images_data = [encoded]
 
-                # Temporarily change the output directory to our destination
-                original_outdir = shared.opts.outdir_save
-                shared.opts.outdir_save = dest_path
-                
-                try:
-                    # Call the existing save_files function
-                    file_result, message_result = save_files(
-                        json.dumps(js_data),
-                        images_data,
-                        False,  # do_make_zip
-                        0       # index
-                    )
-                    message = message_result
+                # Other saves must wait, they would use our destination
+                with save_files_lock:
+                    if not os.path.exists(file_name):
+                        # Moved by another save in the meantime
+                        image.close()
+                        return "<div style='color:#999'>Image not found (may have been already moved)</div>", filenames, page_index, turn_page_switch
 
-                    # Handle .txt file copying/moving manually since save_files doesn't know about it
-                    if src_txt_exists and file_result and "value" in file_result and file_result["value"]:
+                    # Temporarily change the output directory to our destination
+                    original_outdir = shared.opts.outdir_save
+                    shared.opts.outdir_save = dest_path
+                    original_replace_action = None
+                    original_save_txt = False
+                    files_before = None
+                    own_files = []
+                    
+                    try:
+                        # Without a number in the filename, save_files could replace a file with the same name
+                        if not shared.opts.save_images_add_number:
+                            files_before = list_files(dest_path)
+                            if hasattr(shared.opts, "save_images_replace_action"):
+                                original_replace_action = shared.opts.save_images_replace_action
+                                shared.opts.save_images_replace_action = "Add number suffix"
+                            # The .txt file of save_files could replace the one of another image, it is written below
+                            if shared.opts.save_txt:
+                                shared.opts.save_txt = False
+                                original_save_txt = True
+
+                        # Call the existing save_files function
+                        file_result, message_result = save_files(
+                            json.dumps(js_data),
+                            images_data,
+                            False,  # do_make_zip
+                            0       # index
+                        )
+                        message = message_result
+
                         # Get the saved image filename from the result
-                        saved_files = file_result["value"] if isinstance(file_result["value"], list) else [file_result["value"]]
-                        if saved_files:
+                        saved_image_path = None
+                        if file_result and "value" in file_result and file_result["value"]:
+                            saved_files = file_result["value"] if isinstance(file_result["value"], list) else [file_result["value"]]
                             # Find the image file (not zip)
-                            saved_image_path = None
                             for saved_file in saved_files:
                                 if isinstance(saved_file, str) and not saved_file.endswith(".zip"):
-                                    saved_image_path = saved_file
+                                    saved_image_path = os.path.normpath(saved_file)
                                     break
-                            
-                            if saved_image_path:
-                                # Calculate destination txt file path
-                                dest_txt = totxt(saved_image_path)
-                                try:
-                                    if opts.image_browser_copy_image:
-                                        shutil.copy2(src_txt, dest_txt)
-                                    else:
-                                        shutil.move(src_txt, dest_txt)
-                                except Exception as e:
-                                    logger.warning(f"Failed to handle txt file: {e}")
+
+                        if saved_image_path:
+                            logged_name = os.path.relpath(saved_image_path, dest_path)
+
+                        if saved_image_path and files_before is not None:
+                            saved_dir, saved_name = os.path.split(saved_image_path)
+                            real_dir = os.path.realpath(saved_dir)
+                            new_names = [os.path.basename(f) for f in list_files(dest_path) - files_before if os.path.dirname(f) == real_dir]
+                            if saved_name not in new_names:
+                                # A1111 returns the filename without the suffix it has added
+                                base, ext = os.path.splitext(saved_name)
+                                saved_name = next((f for f in new_names if f.startswith(f"{base}-") and f.endswith(ext)), None)
+                                saved_image_path = os.path.join(saved_dir, saved_name) if saved_name else None
+                                if saved_image_path:
+                                    message = plaintext_to_html(f"Saved: {os.path.relpath(saved_image_path, dest_path)}")
+
+                        if not saved_image_path:
+                            raise FileNotFoundError("saved image not found")
+
+                        # save_files writes the image again and loses animation, other metadata and quality: put the original file in its place
+                        base, ext = os.path.splitext(saved_image_path)
+                        src_ext = os.path.splitext(file_name)[1]
+                        if src_ext.lower() == ext.lower():
+                            src_ext = ext
+                        own_files = [saved_image_path] + [os.path.normpath(f) for f in saved_files if str(f).endswith(".txt")]
+                        def is_taken(path):
+                            return path not in own_files and os.path.exists(path)
+                        dest_image_path = base + src_ext
+                        number = 0
+                        while is_taken(dest_image_path) or ((src_txt_exists or original_save_txt) and is_taken(totxt(dest_image_path))):
+                            number += 1
+                            dest_image_path = f"{base}-{number}{src_ext}"
+                        own_files.append(dest_image_path)
+                        copy_file(file_name, dest_image_path)
+                        if dest_image_path != saved_image_path:
+                            os.remove(saved_image_path)
+                            message = plaintext_to_html(f"Saved: {os.path.relpath(dest_image_path, dest_path)}")
+
+                        dest_name = os.path.relpath(dest_image_path, dest_path)
+                        if dest_name != logged_name and getattr(shared.opts, "save_write_log_csv", True):
+                            rename_in_log(dest_path, logged_name, dest_name)
+
+                        # Handle .txt file copying/moving manually since save_files doesn't know about it
+                        if src_txt_exists or original_save_txt:
+                            # Calculate destination txt file path
+                            dest_txt = totxt(dest_image_path)
+                            try:
+                                if src_txt_exists:
+                                    copy_file(src_txt, dest_txt)
+                                else:
+                                    with open(dest_txt, "w", encoding="utf8") as file:
+                                        file.write(f"{geninfo}\n")
+                            except Exception as e:
+                                # Without a complete copy the original must stay
+                                src_txt_exists = False
+                                logger.warning(f"Failed to handle txt file: {e}")
                 
-                finally:
-                    # Restore original output directory
-                    shared.opts.outdir_save = original_outdir
+                    except Exception:
+                        # The original image is still in its place, don't leave a second one
+                        remove_files([f for f in own_files if os.path.realpath(f) != os.path.realpath(file_name)])
+                        raise
+
+                    finally:
+                        # Restore original output directory
+                        shared.opts.outdir_save = original_outdir
+                        if original_replace_action is not None:
+                            shared.opts.save_images_replace_action = original_replace_action
+                        if original_save_txt:
+                            shared.opts.save_txt = True
                 
-                # If we're moving (not copying), remove the original file
+                    # Windows can't move or remove a file that is still open
+                    image.close()
+
+                    # If we're moving (not copying), remove the original file
+                    if not opts.image_browser_copy_image:
+                        try:
+                            os.remove(file_name)
+                            # txt file has been copied above
+                            if src_txt_exists and os.path.exists(src_txt):
+                                os.remove(src_txt)
+                        except Exception as e:
+                            logger.warning(f"Failed to remove original file: {e}")
+
                 if not opts.image_browser_copy_image:
-                    try:
-                        os.remove(file_name)
-                        # txt file should already be moved above, but clean up if it wasn't
-                        if src_txt_exists and os.path.exists(src_txt):
-                            os.remove(src_txt)
-                    except Exception as e:
-                        logger.warning(f"Failed to remove original file: {e}")
-                    
                     # Force page refresh with checking filenames
                     filenames = []
                     turn_page_switch += 1
                 
             except Exception as e:
                 logger.warning(f"Failed to use save_files function, falling back to reduplicative_file_move: {e}")
+                if image is not None:
+                    image.close()
                 # Fallback to original method
-                reduplicative_file_move(file_name, dest_path)
+                dest_image_path = reduplicative_file_move(file_name, dest_path)
                 message = f"<div style='color:#999'>{copied_moved[opts.image_browser_copy_image]} to {dest_path}</div>"
                 if not opts.image_browser_copy_image:
                     filenames = []
                     turn_page_switch += 1
                     
+            move_ranking(file_name, dest_image_path)
+
         except Exception as e:
             logger.error(f"Error in save_image: {e}")
             message = "<div style='color:red'>Error occurred during save operation</div>"
@@ -576,23 +739,35 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
     if not refresh:
         if not delete_confirm:
             delete_num = min(visible_num - index_on_page, delete_num)
+        delete_num = min(len(filenames) - index_files, delete_num)
         new_file_list = filenames[:index_files] + filenames[index_files + delete_num:]
         new_image_page_list = image_page_list[:index_on_page] + image_page_list[index_on_page + delete_num:]
 
+        deleted_files = []
         for i in range(index_files, index_files + delete_num):
             if os.path.exists(filenames[i]):
                 if opts.image_browser_delete_message:
                     print(f"Deleting file {filenames[i]}")
-                delete_recycle(filenames[i])
-                visible_num -= 1
-                if opts.image_browser_txt_files:
-                    txt_file = totxt(filenames[i])
-                    if os.path.exists(txt_file):
-                        delete_recycle(txt_file)
+                try:
+                    delete_recycle(filenames[i])
+                    deleted_files.append(filenames[i])
+                    if opts.image_browser_txt_files:
+                        txt_file = totxt(filenames[i])
+                        if os.path.exists(txt_file):
+                            delete_recycle(txt_file)
+                except OSError as e:
+                    print(f"Failed to delete file {filenames[i]}: {e}")
+                    # The file is still there, show it again
+                    refresh = True
             else:
                 print(f"File does not exist {filenames[i]}")
                 # If we reach this point (which we shouldn't), things are messed up, better force a page refresh
                 refresh = True
+
+        forget_files(deleted_files)
+
+        # Off-screen images don't count
+        visible_num = len(new_image_page_list)
 
     if refresh:
         turn_page_switch += 1
@@ -600,7 +775,7 @@ def delete_image(tab_base_tag_box, delete_num, name, filenames, image_index, vis
     else:
         select_image = True
 
-    return new_file_list, 1, turn_page_switch, visible_num, new_image_page_list, select_image, json.dumps(new_image_page_list)
+    return new_file_list, 1, turn_page_switch, visible_num, get_gallery_thumbnails(new_image_page_list), select_image, json.dumps(new_image_page_list)
 
 def traverse_all_files(curr_path, image_list, tab_base_tag_box, img_path_depth) -> List[Tuple[str, os.stat_result, str, int]]:
     global current_depth
@@ -1146,6 +1321,14 @@ def get_thumbnail(image_video, image_list):
             thumbnail_list.append(image_path)
     return thumbnail_list
 
+def get_gallery_thumbnails(image_list):
+    if opts.image_browser_use_thumbnail:
+        thumbnail_list = get_thumbnail("image", image_list)
+    else:
+        thumbnail_list = image_list
+    thumbnail_list = get_thumbnail("video", thumbnail_list)
+    return thumbnail_list
+
 def set_tooltip_info(image_list):
     image_browser_img_info = {}
     with wib_db.transaction() as cursor:
@@ -1177,11 +1360,7 @@ def get_image_page(img_path, page_index, filenames, keyword, sort_by, sort_order
     else:
         image_browser_img_info = "[]"
 
-    if opts.image_browser_use_thumbnail:
-        thumbnail_list = get_thumbnail("image", image_list)
-    else:
-        thumbnail_list = image_list
-    thumbnail_list = get_thumbnail("video", thumbnail_list)
+    thumbnail_list = get_gallery_thumbnails(image_list)
 
     visible_num = num_of_imgs_per_page if  idx_frm + num_of_imgs_per_page < length else length % num_of_imgs_per_page 
     visible_num = num_of_imgs_per_page if visible_num == 0 else visible_num
