@@ -331,7 +331,8 @@ async function image_browser_controlnet_send(toTabNum, tab_base_tag, image_index
     let inputImage
     let inputContainer
     if (controlnetType == "single") {
-        inputImage = gradioApp().getElementById(current_tab + "_controlnet_ControlNet_input_image")
+        // Forge Neo numbers the unit even if there is only one
+        inputImage = gradioApp().getElementById(current_tab + "_controlnet_ControlNet_input_image") || gradioApp().getElementById(current_tab + "_controlnet_ControlNet-0_input_image")
     } else {
         const tabs = gradioApp().getElementById(current_tab + "_controlnet_tabs")
         const tab_num = (parseInt(controlnetNum) + 1).toString()
@@ -352,8 +353,20 @@ async function image_browser_controlnet_send(toTabNum, tab_base_tag, image_index
         }
         inputImage = gradioApp().getElementById(current_tab + "_controlnet_ControlNet-" + controlnetNum.toString() + "_input_image")
     }
+    // In img2img ControlNet hides and ignores its own image unless this is checked. Checking it also clears the image, so wait for that
+    const own_image = inputImage && gradioApp().getElementById(inputImage.id.replace("_input_image", "_controlnet_same_img2img_checkbox"))?.querySelector("input[type='checkbox']")
+    if (own_image && !own_image.checked) {
+        own_image.click()
+        const startTime = Date.now()
+        // The image stays hidden if e.g. the batch tab of ControlNet is open, so don't wait forever
+        while (inputImage.offsetParent === null && Date.now() - startTime < 10000) {
+            await image_browser_delay(200)
+        }
+    }
+
     try {
-        inputContainer = inputImage.querySelector('div[data-testid="image"]')
+        // In Forge Neo the image is a canvas without this div
+        inputContainer = inputImage.querySelector('div[data-testid="image"]') || inputImage
     } catch (e) {}
 
     const input = inputContainer.querySelector("input[type='file']")
