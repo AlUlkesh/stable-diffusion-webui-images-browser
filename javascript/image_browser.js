@@ -735,7 +735,8 @@ async function image_browser_wait_for_img_show(tab_base_tag, wait_for_ranking = 
     // The ranking arrives after "File Name" and would replace one that is set before that
     const file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_file_name textarea`)
     const ranking_file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_ranking_file_name textarea`)
-    const ranking_shown = () => !wait_for_ranking || ranking_file_name.value === file_name.value
+    // Don't wait longer than 5 seconds for it, e.g. after a server error
+    const ranking_shown = () => !wait_for_ranking || ranking_file_name.value === file_name.value || Date.now() - startTime > 5000
     const img_index = set_btn.getAttribute("img_index")
     const still_open = () => image_browser_preview_open(tab_base_tag) && set_btn.getAttribute("img_index") === img_index && !set_btn.hasAttribute("img_show_failed")
 
