@@ -133,6 +133,13 @@ function image_browser_block_buttons(tab_base_tag, block) {
 function image_browser_img_show_start(tab_base_tag) {
     // The server still has the previous image until image_browser_img_show_progress_update
     image_browser_img_show_in_progress = true
+    gradioApp().getElementById(tab_base_tag + "_image_browser_set_index").removeAttribute("img_show_failed")
+    image_browser_block_buttons(tab_base_tag, true)
+}
+
+function image_browser_img_show_failed(tab_base_tag) {
+    // The image on screen is not the one the server knows about. Keep buttons and keys blocked until image_browser_img_show_start
+    gradioApp().getElementById(tab_base_tag + "_image_browser_set_index").setAttribute("img_show_failed", "true")
     image_browser_block_buttons(tab_base_tag, true)
 }
 
@@ -646,6 +653,14 @@ function image_browser_img_show_progress_update(tab_base_tag) {
     }
     image_browser_img_show_repeated = null
     image_browser_img_show_in_progress = false
+    // After a server error "File Name" is still the previous image
+    const file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_file_name textarea`).value
+    const image_page_list = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_page_list textarea`).value
+    if (JSON.parse(image_page_list)[img_index] !== file_name) {
+        image_browser_img_show_failed(tab_base_tag)
+        if (image_browser_debug) console.log("image_browser_img_show_progress_update:end")
+        return
+    }
     image_browser_block_buttons(tab_base_tag, false)
     // Prevent delete button spam
     const del_img_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
@@ -698,12 +713,12 @@ function image_browser_active() {
 }
 
 async function image_browser_wait_for_img_show(tab_base_tag) {
-    // Returns true as soon as the server knows about the image that is open now, or false if the user has moved on to another one
+    // Returns true as soon as the server knows about the image that is open now, or false if the user has moved on to another one or if the server failed
     const deleteBtn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
     const set_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_set_index")
     const image_index = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_index textarea`)
     const img_index = set_btn.getAttribute("img_index")
-    const still_open = () => image_browser_preview_open(tab_base_tag) && set_btn.getAttribute("img_index") === img_index
+    const still_open = () => image_browser_preview_open(tab_base_tag) && set_btn.getAttribute("img_index") === img_index && !set_btn.hasAttribute("img_show_failed")
 
     // Wait for img_show to end and deleteBtn to be active again
     const startTime = Date.now()

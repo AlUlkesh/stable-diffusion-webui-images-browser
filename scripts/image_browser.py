@@ -1550,7 +1550,7 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
                             img_file_info = gr.Textbox(label="Generation Info", interactive=False, lines=6, visible=not opts.image_browser_info_format)
                             img_file_info_formatted = gr.DataFrame(label="Generation Info", headers=["Key", "Value"], wrap=True, interactive=False, visible=opts.image_browser_info_format, elem_classes="image_browser_file_info_formatted")
                     with gr.Row() as filename_panel:
-                        img_file_name = gr.Textbox(value="", label="File Name", interactive=False)
+                        img_file_name = gr.Textbox(value="", label="File Name", interactive=False, elem_id=f"{tab.base_tag}_image_browser_file_name")
                     with gr.Row() as filetime_panel:
                         img_file_time= gr.HTML()
                     with gr.Row() as open_folder_panel:
