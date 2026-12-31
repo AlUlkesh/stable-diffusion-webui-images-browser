@@ -4,6 +4,7 @@ let image_browser_started = false
 let image_browser_console_log = ""
 let image_browser_debug = false
 let image_browser_img_show_in_progress = false
+let image_browser_img_show_repeated = null
 
 function image_browser_delay(ms){return new Promise(resolve => setTimeout(resolve, ms))}
 
@@ -116,9 +117,73 @@ const image_browser_click_image = async function() {
     if (curr_idx != index) {
         set_btn.setAttribute("img_index", index)
     }
+    image_browser_img_show_start(tab_base_tag)
     await image_browser_unlock()
     set_btn.click()
     if (image_browser_debug) console.log("image_browser_click_image:end")
+}
+
+function image_browser_block_buttons(tab_base_tag, block) {
+    // These work on the image the server knows about
+    for (const id of ["_image_browser_del_img_btn", "_image_browser_favorites_btn", "_image_browser_to_dir_btn", "_control_image_browser_ranking"]) {
+        gradioApp().getElementById(tab_base_tag + id)?.style.setProperty("pointer-events", block ? "none" : "auto")
+    }
+}
+
+function image_browser_img_show_start(tab_base_tag) {
+    // The server still has the previous image until image_browser_img_show_progress_update
+    image_browser_img_show_in_progress = true
+    gradioApp().getElementById(tab_base_tag + "_image_browser_set_index").removeAttribute("img_show_failed")
+    image_browser_block_buttons(tab_base_tag, true)
+}
+
+function image_browser_img_show_failed(tab_base_tag) {
+    // The image on screen is not the one the server knows about. Keep buttons and keys blocked until image_browser_img_show_start
+    gradioApp().getElementById(tab_base_tag + "_image_browser_set_index").setAttribute("img_show_failed", "true")
+    image_browser_block_buttons(tab_base_tag, true)
+}
+
+const image_browser_click_preview = async function() {
+    // A click on the left or right half of the big image makes Gradio show another one, select that one like a click on its thumbnail
+    await Promise.resolve()
+    const thumbnails = Array.from(this.querySelectorAll(".thumbnail-item"))
+    const index = thumbnails.findIndex(thumbnail => thumbnail.classList.contains("selected"))
+    const set_btn = gradioApp().getElementById(image_browser_current_tab() + "_image_browser_set_index")
+    if (index !== -1 && set_btn.getAttribute("img_index") != index) {
+        image_browser_click_image.call(thumbnails[index])
+    }
+}
+
+function image_browser_renew_closed_page() {
+    // An image opened before the refresh is done would be closed by image_browser_turnpage, so wait for it
+    const tab_base_tag = image_browser_current_tab()
+    gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").style.pointerEvents = "none"
+    // In case the refresh fails, e.g. no connection
+    setTimeout(() => gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").style.pointerEvents = "auto", 10000)
+    image_browser_renew_page(tab_base_tag)
+}
+
+const image_browser_click_clear = function(event) {
+    // Not for the click by image_browser_turnpage, that would refresh the page again and again
+    if (event.isTrusted) {
+        image_browser_renew_closed_page()
+    }
+}
+
+const image_browser_keydown_preview = function(event) {
+    // Gradio closes the image with Esc, so do the same as for the close button
+    if (event.code == "Escape") {
+        image_browser_renew_closed_page()
+    }
+}
+
+const image_browser_click_ranking = function(event) {
+    // After a mouse click the ranking button keeps the focus, and then the browser changes the ranking with the arrow keys (up, down). So go back to the image.
+    // Not if the ranking was chosen with the keyboard, that is a click with detail 0
+    if (event.detail > 0) {
+        const gallery = this.closest('[id$="_image_browser"]').querySelector(".image_browser_gallery")
+        setTimeout(() => gallery.querySelector(".preview .thumbnail-item.selected")?.focus({ preventScroll: true }), 0)
+    }
 }
 
 async function image_browser_get_current_img(tab_base_tag, img_index, page_index, filenames, turn_page_switch, image_gallery) {
@@ -137,15 +202,27 @@ async function image_browser_get_current_img(tab_base_tag, img_index, page_index
     ]
 }
 
+function image_browser_preview_open(tab_base_tag) {
+    return gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").querySelector(".preview") !== null
+}
+
+function image_browser_close_button(tab_base_tag) {
+    // The close button is the last icon of the preview, there can be others (Download) before it. Its label depends on the language
+    const preview_icons = gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").querySelectorAll(".preview svg")
+    return preview_icons.length > 0 ? preview_icons[preview_icons.length - 1].closest("button") : null
+}
+
 async function image_browser_refresh_current_page_preview() { 
     if (image_browser_debug) console.log("image_browser_refresh_current_page_preview:start")
+    image_browser_img_show_start(image_browser_current_tab())
     await image_browser_delay(200)
-    const preview_div = gradioApp().querySelector('.preview')
-    if (preview_div === null) {
+    const tab_base_tag = image_browser_current_tab()
+    if (!image_browser_preview_open(tab_base_tag)) {
+        image_browser_img_show_in_progress = false
+        image_browser_block_buttons(tab_base_tag, false)
         if (image_browser_debug) console.log("image_browser_refresh_current_page_preview:end")
         return
     }
-    const tab_base_tag = image_browser_current_tab()
     const gallery = gradioApp().querySelector(`#${tab_base_tag}_image_browser`)
     const set_btn = gallery.querySelector(".image_browser_set_index")
     const curr_idx = parseInt(set_btn.getAttribute("img_index"))
@@ -161,16 +238,17 @@ async function image_browser_turnpage(tab_base_tag) {
     while (!image_browser_started) {
         await image_browser_delay(200)
     }
-    const gallery = gradioApp().querySelector(`#${tab_base_tag}_image_browser`)
     let clear
     try {
-        clear = gallery.querySelector("button[aria-label='Clear']")
+        clear = image_browser_close_button(tab_base_tag)
         if (clear) {
             clear.click()
         }
     } catch (e) {
         console.error(e)
     }
+
+    gradioApp().getElementById(tab_base_tag + "_image_browser_gallery").style.pointerEvents = "auto"
 
     // Scroll to top of grid
     try {
@@ -523,10 +601,22 @@ function image_browser_start() {
                     }
                 })
 
-                const cls_btn = gradioApp().getElementById(tab_base_tag + '_image_browser_gallery').querySelector("svg")
+                const ranking = gradioApp().getElementById(tab_base_tag + "_control_image_browser_ranking")
+                ranking.removeEventListener('click', image_browser_click_ranking)
+                ranking.addEventListener('click', image_browser_click_ranking)
+
+                const preview = gradioApp().getElementById(tab_base_tag + '_image_browser_gallery').querySelector(".preview")
+                if (preview) {
+                    preview.removeEventListener('click', image_browser_click_preview)
+                    preview.addEventListener('click', image_browser_click_preview)
+                    preview.removeEventListener('keydown', image_browser_keydown_preview)
+                    preview.addEventListener('keydown', image_browser_keydown_preview)
+                }
+
+                const cls_btn = image_browser_close_button(tab_base_tag)
                 if (cls_btn) {
-                    cls_btn.removeEventListener('click', () => image_browser_renew_page(tab_base_tag), false)
-                    cls_btn.addEventListener('click', () => image_browser_renew_page(tab_base_tag), false)
+                    cls_btn.removeEventListener('click', image_browser_click_clear)
+                    cls_btn.addEventListener('click', image_browser_click_clear)
                 }
             })
             const debug_level_option = gradioApp().getElementById("image_browser_debug_level_option").querySelector("textarea").value
@@ -562,10 +652,33 @@ async function image_browser_activate_controls() {
 
 function image_browser_img_show_progress_update(tab_base_tag) {
     if (image_browser_debug) console.log("image_browser_img_show_progress_update:start")
+    // Gradio ignores the click for a new image while the previous one is still loading. In that case repeat it, but only once
+    const set_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_set_index")
+    const img_index = set_btn.getAttribute("img_index")
+    const image_index = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_index textarea`).value
+    if (image_index !== img_index && image_browser_img_show_repeated !== img_index) {
+        image_browser_img_show_repeated = img_index
+        set_btn.click()
+        if (image_browser_debug) console.log("image_browser_img_show_progress_update:end")
+        return
+    }
+    image_browser_img_show_repeated = null
     image_browser_img_show_in_progress = false
+    if (!image_browser_preview_open(tab_base_tag)) {
+        // Closed while it was loading. In Gradio 4 this answer can arrive together with the one of the page refresh and undo it
+        image_browser_renew_page(tab_base_tag)
+    }
+    // After a server error "File Name" is still the previous image
+    const file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_file_name textarea`).value
+    const image_page_list = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_page_list textarea`).value
+    if (JSON.parse(image_page_list)[img_index] !== file_name) {
+        image_browser_img_show_failed(tab_base_tag)
+        if (image_browser_debug) console.log("image_browser_img_show_progress_update:end")
+        return
+    }
+    image_browser_block_buttons(tab_base_tag, false)
     // Prevent delete button spam
     const del_img_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
-    del_img_btn.style.pointerEvents = "auto"
     del_img_btn.style.cursor = "default"
     del_img_btn.style.opacity = "1"
     if (image_browser_debug) console.log("image_browser_img_show_progress_update:end")
@@ -614,23 +727,31 @@ function image_browser_active() {
     return ext_active && ext_active.style.display !== "none"
 }
 
-async function image_browser_delete_key(tab_base_tag) {
+async function image_browser_wait_for_img_show(tab_base_tag, wait_for_ranking = false) {
+    // Returns true as soon as the server knows about the image that is open now, or false if the user has moved on to another one or if the server failed
     const deleteBtn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
+    const set_btn = gradioApp().getElementById(tab_base_tag + "_image_browser_set_index")
+    const image_index = gradioApp().querySelector(`#${tab_base_tag}_image_browser_image_index textarea`)
+    // The ranking arrives after "File Name" and would replace one that is set before that
+    const file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_file_name textarea`)
+    const ranking_file_name = gradioApp().querySelector(`#${tab_base_tag}_image_browser_ranking_file_name textarea`)
+    // Don't wait longer than 5 seconds for it, e.g. after a server error
+    const ranking_shown = () => !wait_for_ranking || ranking_file_name.value === file_name.value || Date.now() - startTime > 5000
+    const img_index = set_btn.getAttribute("img_index")
+    const still_open = () => image_browser_preview_open(tab_base_tag) && set_btn.getAttribute("img_index") === img_index && !set_btn.hasAttribute("img_show_failed")
 
     // Wait for img_show to end and deleteBtn to be active again
     const startTime = Date.now()
     // 60 seconds in milliseconds
     const timeout = 60000
-    
-    await image_browser_delay(100)
-    while (image_browser_img_show_in_progress || deleteBtn.style.pointerEvents == "none") {
-        if (Date.now() - startTime > timeout) {
-            throw new Error("image_browser_delete_key: 60 seconds have passed / " + image_browser_img_show_in_progress + " / " + deleteBtn.style.pointerEvents)
-        }
-        await image_browser_delay(200)
-    }
 
-    deleteBtn.dispatchEvent(new Event("click"))
+    while (still_open() && (image_browser_img_show_in_progress || deleteBtn.style.pointerEvents == "none" || image_index.value !== img_index || !ranking_shown())) {
+        if (Date.now() - startTime > timeout) {
+            throw new Error("image_browser_wait_for_img_show: 60 seconds have passed / " + image_browser_img_show_in_progress + " / " + deleteBtn.style.pointerEvents + " / " + image_index.value)
+        }
+        await image_browser_delay(100)
+    }
+    return still_open()
 }
 
 function image_browser_keydown() {
@@ -649,25 +770,14 @@ function image_browser_keydown() {
         } else {
             target = event.composedPath()[0]
         }
-        if (!target || target.nodeName === "INPUT" || target.nodeName === "TEXTAREA") {
+        // The ranking radio buttons keep the focus after a click, but are not for typing
+        const ranking_radio = target && target.type === "radio" && target.closest('[id$="_control_image_browser_ranking"]')
+        if (!target || (target.nodeName === "INPUT" && !ranking_radio) || target.nodeName === "TEXTAREA") {
             if (image_browser_debug) console.log("image_browser_keydown:end")
             return
         }
 
         const tab_base_tag = image_browser_current_tab()
-
-        // Listens for keypresses 0-5 and updates the corresponding ranking (0 is the last option, None)
-        if (event.code >= "Digit0" && event.code <= "Digit5") {
-            const selectedValue = event.code.charAt(event.code.length - 1)
-            const radioInputs = gradioApp().getElementById(tab_base_tag + "_control_image_browser_ranking").getElementsByTagName("input")
-            for (const input of radioInputs) {
-                if (input.value === selectedValue || (selectedValue === '0' && input === radioInputs[radioInputs.length - 1])) {
-                    input.checked = true
-                    input.dispatchEvent(new Event("change"))
-                    break
-                }
-            }
-        }
 
         const mod_keys = gradioApp().querySelector(`#${tab_base_tag}_image_browser_mod_keys textarea`).value
         let modifiers_pressed = false
@@ -690,13 +800,47 @@ function image_browser_keydown() {
             modifiers_none = true
         }
 
+        // If the image has the focus, Gradio also shows another one if the arrow keys are pressed together with e.g. Alt or Shift
+        const preview = target.closest(".preview")
+        if (preview && (event.code == "ArrowLeft" || event.code == "ArrowRight") && !modifiers_none) {
+            if (modifiers_pressed) {
+                // The page is turned, that closes the image
+                image_browser_img_show_failed(tab_base_tag)
+            } else {
+                image_browser_click_preview.call(preview)
+            }
+        }
+
+        // Don't let the browser change the ranking with the arrow keys
+        if (ranking_radio && (event.code == "ArrowLeft" || event.code == "ArrowRight") && (modifiers_none || modifiers_pressed)) {
+            event.preventDefault()
+        }
+
+        // Listens for keypresses 0-5 and updates the corresponding ranking (0 is the last option, None)
+        if (event.code >= "Digit0" && event.code <= "Digit5" && modifiers_none) {
+            const selectedValue = event.code.charAt(event.code.length - 1)
+            const radioInputs = gradioApp().getElementById(tab_base_tag + "_control_image_browser_ranking").getElementsByTagName("input")
+            image_browser_wait_for_img_show(tab_base_tag, true).then((shown) => {
+                if (!shown) return
+                for (const input of radioInputs) {
+                    if (input.value === selectedValue || (selectedValue === '0' && input === radioInputs[radioInputs.length - 1])) {
+                        input.checked = true
+                        input.dispatchEvent(new Event("change"))
+                        break
+                    }
+                }
+            })
+        }
+
         if (event.code == "KeyF" && modifiers_none) {
             if (tab_base_tag == "image_browser_tab_favorites") {
                 if (image_browser_debug) console.log("image_browser_keydown:end")
                 return
             }
             const favoriteBtn = gradioApp().getElementById(tab_base_tag + "_image_browser_favorites_btn")
-            favoriteBtn.dispatchEvent(new Event("click"))
+            image_browser_wait_for_img_show(tab_base_tag).then((shown) => {
+                if (shown) favoriteBtn.dispatchEvent(new Event("click"))
+            })
         }
 
         if (event.code == "KeyR" && modifiers_none) {
@@ -705,7 +849,10 @@ function image_browser_keydown() {
         }
 
         if (event.code == "Delete" && modifiers_none) {
-            image_browser_delete_key(tab_base_tag)
+            const deleteBtn = gradioApp().getElementById(tab_base_tag + "_image_browser_del_img_btn")
+            image_browser_wait_for_img_show(tab_base_tag).then((shown) => {
+                if (shown) deleteBtn.dispatchEvent(new Event("click"))
+            })
         }
 
         if (event.code == "ArrowLeft" && modifiers_pressed) {
@@ -713,7 +860,7 @@ function image_browser_keydown() {
             prevBtn.dispatchEvent(new Event("click"))
         }
 
-        if (event.code == "ArrowLeft" && modifiers_none) {
+        if (event.code == "ArrowLeft" && modifiers_none && image_browser_preview_open(tab_base_tag)) {
             image_browser_img_show_in_progress = true
             const tab_base_tag = image_browser_current_tab()
             const gallery = gradioApp().querySelector(`#${tab_base_tag}_image_browser`)
@@ -734,7 +881,7 @@ function image_browser_keydown() {
             nextBtn.dispatchEvent(new Event("click"))
         }
 
-        if (event.code == "ArrowRight" && modifiers_none) {
+        if (event.code == "ArrowRight" && modifiers_none && image_browser_preview_open(tab_base_tag)) {
             image_browser_img_show_in_progress = true
             const tab_base_tag = image_browser_current_tab()
             const gallery = gradioApp().querySelector(`#${tab_base_tag}_image_browser`)

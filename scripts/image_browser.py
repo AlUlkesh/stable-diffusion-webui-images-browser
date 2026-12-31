@@ -1327,7 +1327,12 @@ def img_file_name_changed(img_file_name, favorites_btn, to_dir_btn):
     ranking_current, ranking = get_ranking(img_file_name)
     favorites_btn, to_dir_btn = update_move_text(favorites_btn, to_dir_btn)
 
-    return ranking_current, ranking, "", favorites_btn, to_dir_btn
+    return ranking_current, ranking, "", favorites_btn, to_dir_btn, img_file_name
+
+def ranking_file_name_changed(ranking_file_name, img_file_name, favorites_btn, to_dir_btn):
+    if ranking_file_name == img_file_name:
+        return (gr.update(),) * 6
+    return img_file_name_changed(img_file_name, favorites_btn, to_dir_btn)
 
 def update_exif(img_file_name, key, value):
     image = Image.open(img_file_name)
@@ -1550,7 +1555,7 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
                             img_file_info = gr.Textbox(label="Generation Info", interactive=False, lines=6, visible=not opts.image_browser_info_format)
                             img_file_info_formatted = gr.DataFrame(label="Generation Info", headers=["Key", "Value"], wrap=True, interactive=False, visible=opts.image_browser_info_format, elem_classes="image_browser_file_info_formatted")
                     with gr.Row() as filename_panel:
-                        img_file_name = gr.Textbox(value="", label="File Name", interactive=False)
+                        img_file_name = gr.Textbox(value="", label="File Name", interactive=False, elem_id=f"{tab.base_tag}_image_browser_file_name")
                     with gr.Row() as filetime_panel:
                         img_file_time= gr.HTML()
                     with gr.Row() as open_folder_panel:
@@ -1610,6 +1615,8 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
                         filenames = gr.State([])
                         hidden = gr.Image(type="pil", elem_id=f"{tab.base_tag}_image_browser_hidden_image")
                         image_page_list = gr.Textbox(elem_id=f"{tab.base_tag}_image_browser_image_page_list")
+                        # The image the displayed ranking belongs to
+                        ranking_file_name = gr.Textbox(elem_id=f"{tab.base_tag}_image_browser_ranking_file_name")
                         info1 = gr.Textbox()
                         info2 = gr.Textbox()
                         # turn_page_switch: reload page at thumbnail overview, requests add 1 to trigger change-event
@@ -1868,7 +1875,10 @@ def create_tab(tab: ImageBrowserTab, current_gr_tab: gr.Tab):
     set_index.click(fn=lambda:(gr.update(visible=delete_panel not in override_hidden), gr.update(visible=button_panel not in override_hidden), gr.update(visible=ranking_panel not in override_hidden), gr.update(visible=to_dir_panel not in override_hidden), gr.update(visible=info_add_panel not in override_hidden)), inputs=None, outputs=hide_on_thumbnail_view, show_progress=show_progress_setting)
 
     favorites_btn.click(save_image, inputs=[img_file_name, filenames, page_index, turn_page_switch, favorites_path], outputs=[collected_warning, filenames, page_index, turn_page_switch], show_progress=show_progress_setting)
-    img_file_name.change(img_file_name_changed, inputs=[img_file_name, favorites_btn, to_dir_btn], outputs=[ranking_current, ranking, collected_warning, favorites_btn, to_dir_btn], show_progress=show_progress_setting)
+    img_file_name.change(img_file_name_changed, inputs=[img_file_name, favorites_btn, to_dir_btn], outputs=[ranking_current, ranking, collected_warning, favorites_btn, to_dir_btn, ranking_file_name], show_progress=show_progress_setting)
+    if version.parse(gr.__version__) < version.parse(gradio4):
+        # Gradio 3 ignores a change of img_file_name while the one before is still running, so get the ranking of the current image after that
+        ranking_file_name.change(ranking_file_name_changed, inputs=[ranking_file_name, img_file_name, favorites_btn, to_dir_btn], outputs=[ranking_current, ranking, collected_warning, favorites_btn, to_dir_btn, ranking_file_name], show_progress=show_progress_setting)
    
     hidden.change(fn=run_pnginfo, inputs=[hidden, img_path, img_file_name], outputs=[info1, img_file_info, info2, image_browser_prompt, image_browser_neg_prompt], show_progress=show_progress_setting)
     
