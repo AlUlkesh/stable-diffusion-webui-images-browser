@@ -987,7 +987,10 @@ def select_x_y(cursor, file):
     else:
         (size,) = size_value
         parts = size.split("x")
-        x = parts[0]
-        y = parts[1]
+        if len(parts) == 2:
+            x, y = parts
+        else:
+            x = "?"
+            y = "?"
 
     return x, y

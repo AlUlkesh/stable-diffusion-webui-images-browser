@@ -1089,6 +1089,10 @@ def extract_video_frame(video_path, time, image_path):
     vidcap = cv2.VideoCapture(video_path)
     vidcap.set(cv2.CAP_PROP_POS_MSEC, time * 1000)  # time in seconds
     success, image = vidcap.read()
+    if not success:
+        # Shorter than that, use the first frame
+        vidcap = cv2.VideoCapture(video_path)
+        success, image = vidcap.read()
     if success:
         cv2.imwrite(image_path, image)
     return success
@@ -1111,10 +1115,15 @@ def get_thumbnail(image_video, image_list):
                     else:
                         extract_video_frame(image_path, 1, cache_video_path)
                         image = Image.open(cache_video_path)
-                except OSError:
-                    # If PIL cannot open the image, use the original path
+                    image.load()
+                except Exception:
+                    # If PIL cannot open or read the image, or it is too large for PIL, use the original path
                     thumbnail_list.append(image_path)
                     continue
+                try:
+                    image = ImageOps.exif_transpose(image)
+                except Exception as e:
+                    logger.warning(f"Failed to read orientation: {e}: {image_path}")
                 width, height = image.size
                 left = (width - min(width, height)) / 2
                 top = (height - min(width, height)) / 2
@@ -1187,7 +1196,7 @@ def get_image_page(img_path, page_index, filenames, keyword, sort_by, sort_order
     visible_num = num_of_imgs_per_page if visible_num == 0 else visible_num
 
     load_info = "<div style='color:#999; font-size:10px' align='center'>"
-    load_info += f"{length} images in this directory, divided into {int((length + 1) // num_of_imgs_per_page  + 1)} pages"
+    load_info += f"{length} images in this directory, divided into {max_page_index} pages"
     load_info += "</div>"
 
     return filenames, gr.update(value=page_index, label=f"Page Index ({page_index}/{max_page_index})"), thumbnail_list,  "", "",  "", visible_num, gr.update(value=load_info, visible=bool(load_info)), None, json.dumps(image_list), image_browser_img_info, False, gr.update(visible=False)
@@ -1232,17 +1241,17 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
         turn_page_switch += 1
         file = None
         tm =  None
-        hidden = ""
+        hidden = None
         info = ""
     else:
         file_num = int(num) + int(
             (page_index - 1) * num_of_imgs_per_page)
-        if file_num >= len(filenames):
-            # Last image to the right is deleted, page refresh
+        if file_num >= len(filenames) or not os.path.exists(filenames[file_num]):
+            # Last image to the right is deleted or the image is not on the disk anymore, page refresh
             turn_page_switch += 1
             file = None
             tm =  None
-            hidden = ""
+            hidden = None
             info = ""
         else:
             file = filenames[file_num]
@@ -1265,7 +1274,7 @@ def show_image_info(tab_base_tag_box, num, page_index, filenames, turn_page_swit
             else:
                 cache_image_path, cache_video_path = hash_image_path(file)
                 video_checkbox_panel = True
-                hidden = cache_video_path
+                hidden = cache_video_path if os.path.exists(cache_video_path) else None
                 info = ""
 
     return file, tm, num, hidden, turn_page_switch, info, image_gallery, video_checkbox, gr.update(visible=video_checkbox_panel)
